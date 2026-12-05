@@ -1,0 +1,152 @@
+"""Table CRUD, manual override controls, and live overview KPI endpoints."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from typing import List
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+
+from ..auth import get_current_user, require_role
+from ..models import (
+    OverviewMetrics,
+    StatusSource,
+    TableCreate,
+    TablePublic,
+    TableStatus,
+    TableStatusOverrideRequest,
+    TableUpdate,
+    UserPublic,
+    UserRole,
+)
+from ..services.state_manager import to_table_public
+
+router = APIRouter(tags=["Tables & Overview"])
+
+
+@router.get("/api/dashboard/overview", response_model=OverviewMetrics)
+async def get_overview(
+    request: Request,
+    current_user: UserPublic = Depends(get_current_user),
+) -> OverviewMetrics:
+    cv_runner = getattr(request.app.state, "cv_runner", None)
+    cv_count = cv_runner.active_camera_count() if cv_runner else 0
+    return request.app.state.state_manager.build_overview(current_user.restaurant_id, cv_active_cameras=cv_count)
+
+
+@router.get("/api/tables", response_model=List[TablePublic])
+async def list_tables(
+    request: Request,
+    current_user: UserPublic = Depends(get_current_user),
+) -> List[TablePublic]:
+    rows = request.app.state.store.list_tables(current_user.restaurant_id)
+    return [to_table_public(r) for r in rows]
+
+
+@router.get("/api/tables/layout-events")
+async def list_layout_events(
+    request: Request,
+    current_user: UserPublic = Depends(get_current_user),
+):
+    """Return recent autonomous layout change events (joined, separated, relocated, discovered)."""
+    layout_types = {"TABLE_JOINED", "TABLE_SEPARATED", "TABLE_MOVED", "TABLE_DISCOVERED", "TABLE_REMOVED"}
+    all_events = request.app.state.store.list_events(current_user.restaurant_id, limit=100)
+    return [ev for ev in all_events if ev.get("event_type") in layout_types]
+
+
+@router.post("/api/tables", response_model=TablePublic, status_code=status.HTTP_201_CREATED)
+async def create_table(
+    payload: TableCreate,
+    request: Request,
+    current_user: UserPublic = Depends(require_role(UserRole.ADMIN)),
+) -> TablePublic:
+    now_iso = datetime.now(timezone.utc).isoformat()
+    row = request.app.state.store.create_table(
+        {
+            "id": f"tbl_{uuid.uuid4().hex[:8]}",
+            "restaurant_id": current_user.restaurant_id,
+            "table_number": payload.table_number,
+            "capacity": payload.capacity,
+            "zone": payload.zone,
+            "floor_x": payload.floor_x,
+            "floor_y": payload.floor_y,
+            "floor_w": payload.floor_w,
+            "floor_h": payload.floor_h,
+            "camera_id": payload.camera_id,
+            "occupancy_region": [p.model_dump() for p in payload.occupancy_region]
+            if payload.occupancy_region
+            else None,
+            "status": TableStatus.AVAILABLE.value,
+            "status_source": StatusSource.SYSTEM.value,
+            "occupied_since": None,
+            "detected_people_count": 0,
+            "last_status_update": now_iso,
+            "notes": "",
+        }
+    )
+    pub = to_table_public(row)
+    cv_runner = getattr(request.app.state, "cv_runner", None)
+    if cv_runner and pub.camera_id:
+        cv_runner.refresh_camera_rois(current_user.restaurant_id, pub.camera_id)
+    await request.app.state.ws_manager.broadcast(current_user.restaurant_id, "table_created", pub.model_dump())
+    return pub
+
+
+@router.patch("/api/tables/{table_id}", response_model=TablePublic)
+async def update_table(
+    table_id: str,
+    payload: TableUpdate,
+    request: Request,
+    current_user: UserPublic = Depends(require_role(UserRole.ADMIN)),
+) -> TablePublic:
+    prev = request.app.state.store.get_table(current_user.restaurant_id, table_id)
+    updates = payload.model_dump(exclude_none=True)
+    if "occupancy_region" in updates and payload.occupancy_region is not None:
+        updates["occupancy_region"] = [p.model_dump() for p in payload.occupancy_region]
+    row = request.app.state.store.update_table(current_user.restaurant_id, table_id, updates)
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Table not found")
+    pub = to_table_public(row)
+    cv_runner = getattr(request.app.state, "cv_runner", None)
+    if cv_runner:
+        if prev and prev.get("camera_id") and prev.get("camera_id") != pub.camera_id:
+            cv_runner.refresh_camera_rois(current_user.restaurant_id, prev["camera_id"])
+        if pub.camera_id:
+            cv_runner.refresh_camera_rois(current_user.restaurant_id, pub.camera_id)
+    await request.app.state.ws_manager.broadcast(current_user.restaurant_id, "table_updated", pub.model_dump())
+    return pub
+
+
+@router.delete("/api/tables/{table_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_table(
+    table_id: str,
+    request: Request,
+    current_user: UserPublic = Depends(require_role(UserRole.ADMIN)),
+) -> None:
+    deleted = request.app.state.store.delete_table(current_user.restaurant_id, table_id)
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Table not found")
+    await request.app.state.ws_manager.broadcast(current_user.restaurant_id, "table_deleted", {"id": table_id})
+
+
+@router.post("/api/tables/{table_id}/status", response_model=TablePublic)
+async def manual_override_table_status(
+    table_id: str,
+    payload: TableStatusOverrideRequest,
+    request: Request,
+    current_user: UserPublic = Depends(require_role(UserRole.ADMIN, UserRole.RECEPTIONIST)),
+) -> TablePublic:
+    """Manual status override (e.g., mark cleaning done, set reserved, or correct AI)."""
+    updated = request.app.state.state_manager.transition_table_status(
+        restaurant_id=current_user.restaurant_id,
+        table_id=table_id,
+        new_status=payload.status,
+        source=StatusSource.MANUAL,
+        detected_people_count=payload.detected_people_count,
+        notes=payload.notes,
+        actor=f"{current_user.role.value}:{current_user.email}",
+    )
+    if not updated:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Table not found")
+    return updated

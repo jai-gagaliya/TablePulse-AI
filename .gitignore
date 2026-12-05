@@ -1,0 +1,57 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.coverage
+htmlcov/
+
+# OS & Logs
+.DS_Store
+*.log
+*.tmp
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+.runtime_keys
+*.pem
+*.key
+firebase-credentials.json
+
+# Local data, encrypted backups & model weights
+data/
+backups/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.tpbak
+*.pt
+*.pth
+*.onnx
+*.safetensors
+runs/
+scratch/
+
+# Datasets & large benchmark media (keep docs/READMEs tracked)
+datasets/raw/
+datasets/processed/
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.webm
+benchmarks/outputs/
+
+# Frontend & Test Artifacts
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+playwright-report/
+test-results/

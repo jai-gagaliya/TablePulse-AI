@@ -1,0 +1,42 @@
+# TablePulse AI — Caddy v2 Reverse Proxy Configuration (Controlled Pilot)
+# Replace `tablepulse.example.local` with the pilot host DNS name.
+# For an air-gapped LAN hostname (no public DNS), add `tls internal` inside the site block.
+
+tablepulse.example.local {
+	encode gzip zstd
+
+	# Uncomment for private LAN hostnames using Caddy's local internal CA:
+	# tls internal
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' wss://{host}; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+		-Server
+	}
+
+	# Match FastAPI 150 MB video upload limit safely
+	request_body {
+		max_size 160MB
+	}
+
+	# Backend API + WebSockets -> FastAPI Uvicorn on loopback only
+	@backend path /api/* /ws/*
+	handle @backend {
+		reverse_proxy 127.0.0.1:8000 {
+			header_up Host {host}
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# Built Vite SPA Frontend
+	handle {
+		root * /opt/tablepulse/frontend/dist
+		try_files {path} /index.html
+		file_server
+	}
+}
