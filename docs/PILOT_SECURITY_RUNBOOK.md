@@ -34,7 +34,8 @@ Store generated values in `.env` with `chmod 600 .env`. Verify Git ignores `.env
 
 ## 2. HTTPS Reverse Proxy & Trusted Forwarded Headers
 
-Run FastAPI Uvicorn bound strictly to loopback (`--host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips=127.0.0.1`).
+Run FastAPI Uvicorn bound cleanly to loopback (or include `--forwarded-allow-ips=<TRUSTED_PROXY_IPS>` matching your `.env` `TRUSTED_PROXY_IPS` if behind a proxy on another LAN host):
+`--host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips=127.0.0.1`.
 
 - Set `TRUSTED_PROXY_IPS=127.0.0.1,::1` (or your dedicated reverse-proxy LAN IP if proxy runs on another host) in `.env`.
 - `ProxyHeadersMiddleware` restricts `X-Forwarded-For` and `X-Forwarded-Proto` trust exclusively to `TRUSTED_PROXY_IPS` so untrusted clients cannot spoof IP headers to bypass login rate limits.
@@ -61,7 +62,7 @@ Run FastAPI Uvicorn bound strictly to loopback (`--host 127.0.0.1 --port 8000 --
 SQLite database files (`data/tablepulse.db`, `-wal`, `-shm`) and encrypted backups must remain `0600` (`-rw-------`, accessible only to the service user):
 
 ```bash
-chmod 600 data/tablepulse.db data/tablepulse.db-wal data/tablepulse.db-shm
+chmod 600 data/tablepulse.db*
 ```
 
 `SQLiteStorage` enforces `0o600` on main, `-wal`, and `-shm` files on connection open and schema initialization.

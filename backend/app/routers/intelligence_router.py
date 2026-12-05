@@ -71,7 +71,7 @@ async def lookup_customer(
     current_user: UserPublic = Depends(require_role(UserRole.ADMIN, UserRole.RECEPTIONIST)),
 ) -> Dict[str, Any]:
     store = request.app.state.store
-    is_demo = data_scope == "demo"
+    is_demo, _ = resolve_data_scope(store, current_user.restaurant_id, data_scope)
     found = lookup_customer_by_phone(
         store, current_user.restaurant_id, phone, current_user, is_demo=is_demo
     )

@@ -26,8 +26,9 @@ from cv_engine.table_detector import TableDetector
 from cv_engine.table_tracker import SeedTableSpec
 
 from ..config import Settings
-from ..models import CameraStatus, StatusSource
+from ..models import CameraStatus, StatusSource, TableStatus
 from ..storage.base import StorageBackend
+from .camera_security import validate_camera_stream_url
 from .crypto import CredentialVault
 from .state_manager import StateManager
 
@@ -104,7 +105,17 @@ class CVRunnerService:
         if not cam or cam.get("source_type") == "demo":
             return False
 
-        stream_url = self._vault.decrypt(cam["encrypted_stream_url"])
+        try:
+            stream_url = self._vault.decrypt(cam["encrypted_stream_url"])
+        except Exception:
+            self._store.update_camera(
+                restaurant_id,
+                camera_id,
+                {"status": CameraStatus.ERROR.value, "last_error": "Unable to decrypt camera credentials"},
+            )
+            return False
+        validate_camera_stream_url(cam["source_type"], stream_url, app_env=self._settings.app_env)
+
         restaurant = self._store.get_restaurant(restaurant_id)
         rois = self._load_camera_rois(restaurant_id, camera_id)
 
@@ -113,7 +124,11 @@ class CVRunnerService:
             if (restaurant and restaurant.get("yolo_model"))
             else self._settings.cv_yolo_model
         )
-        autonomous_layout = bool(restaurant.get("autonomous_layout_enabled", True)) if restaurant else True
+        autonomous_layout = (
+            bool(restaurant.get("autonomous_layout_enabled", self._settings.cv_autonomous_layout))
+            if restaurant
+            else self._settings.cv_autonomous_layout
+        )
         cfg = CVConfig(
             model_name=model_name,
             confidence_threshold=self._settings.cv_confidence_threshold,
@@ -126,8 +141,15 @@ class CVRunnerService:
             grace_period_seconds=float(
                 restaurant["grace_period_seconds"] if restaurant else self._settings.cv_grace_period_seconds
             ),
+            confirm_grace_seconds=self._settings.cv_confirm_grace_seconds,
             target_fps=float(cam.get("fps_target", self._settings.cv_target_fps)),
+            min_overlap_ratio=self._settings.cv_min_overlap_ratio,
+            occupancy_sensitivity=self._settings.cv_occupancy_sensitivity,
+            posture_filter_enabled=self._settings.cv_posture_filter,
             autonomous_layout_enabled=autonomous_layout,
+            table_model_name=self._settings.cv_table_model,
+            table_confidence_threshold=self._settings.cv_table_confidence,
+            layout_scan_interval_seconds=self._settings.cv_layout_scan_interval,
         )
 
         # Build physical table seeds from existing camera-linked tables so IDs stay consistent
@@ -233,6 +255,8 @@ class CVRunnerService:
                     table_id=t.id,
                     table_number=t.table_number,
                     polygon=[(p.x, p.y) for p in t.occupancy_region],
+                    initial_occupied=(t.status == TableStatus.OCCUPIED),
+                    initial_people_count=int(t.detected_people_count or 0),
                 )
                 for t in reconciled
                 if t.occupancy_region and len(t.occupancy_region) >= 3
@@ -256,25 +280,30 @@ class CVRunnerService:
             )
 
         detector = self._get_detector(model_name)
-        table_detector = self._get_table_detector(cfg.table_model_name) if autonomous_layout else None
+        table_detector = (
+            self._get_table_detector(cfg.table_model_name)
+            if autonomous_layout
+            else None
+        )
         with self._lock:
             existing = self._workers.pop(camera_id, None)
-            if existing:
-                existing.stop()
+        if existing:
+            existing.stop()
 
-            worker = CameraPipelineWorker(
-                camera_id=camera_id,
-                stream_url=stream_url,
-                source_type=cam["source_type"],
-                rois=rois,
-                detector=detector,
-                config=cfg,
-                on_batch=on_batch,
-                on_health=on_health,
-                table_detector=table_detector,
-                layout_coordinator=coordinator if autonomous_layout else None,
-                on_layout=on_layout if autonomous_layout else None,
-            )
+        worker = CameraPipelineWorker(
+            camera_id=camera_id,
+            stream_url=stream_url,
+            source_type=cam["source_type"],
+            rois=rois,
+            detector=detector,
+            config=cfg,
+            on_batch=on_batch,
+            on_health=on_health,
+            table_detector=table_detector,
+            layout_coordinator=coordinator if autonomous_layout else None,
+            on_layout=on_layout if autonomous_layout else None,
+        )
+        with self._lock:
             self._workers[camera_id] = worker
             worker.start()
 
@@ -312,7 +341,11 @@ class CVRunnerService:
         cam = self._store.get_camera(restaurant_id, camera_id)
         if not cam or cam.get("source_type") == "demo":
             return None
-        stream_url = self._vault.decrypt(cam["encrypted_stream_url"])
+        try:
+            stream_url = self._vault.decrypt(cam["encrypted_stream_url"])
+        except Exception:
+            return None
+        validate_camera_stream_url(cam["source_type"], stream_url, app_env=self._settings.app_env)
         return grab_snapshot_jpeg(stream_url)
 
     def stop_all(self) -> None:

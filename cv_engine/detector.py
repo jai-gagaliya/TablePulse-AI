@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import threading
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
@@ -139,14 +140,23 @@ class YOLOPersonDetector:
         xyxy = res.boxes.xyxy.cpu().numpy()
         confs = res.boxes.conf.cpu().numpy()
         for coords, conf in zip(xyxy, confs):
-            x1, y1, x2, y2 = coords
+            x1, y1, x2, y2 = (float(c) for c in coords)
+            conf_f = float(conf)
+            if not all(math.isfinite(v) for v in (x1, y1, x2, y2, conf_f)):
+                continue
+            nx1 = max(0.0, min(1.0, x1 / w))
+            ny1 = max(0.0, min(1.0, y1 / h))
+            nx2 = max(0.0, min(1.0, x2 / w))
+            ny2 = max(0.0, min(1.0, y2 / h))
+            if nx2 <= nx1 or ny2 <= ny1:
+                continue
             boxes_out.append(
                 PersonBox(
-                    x1=max(0.0, min(1.0, float(x1) / w)),
-                    y1=max(0.0, min(1.0, float(y1) / h)),
-                    x2=max(0.0, min(1.0, float(x2) / w)),
-                    y2=max(0.0, min(1.0, float(y2) / h)),
-                    confidence=float(conf),
+                    x1=nx1,
+                    y1=ny1,
+                    x2=nx2,
+                    y2=ny2,
+                    confidence=conf_f,
                 )
             )
         if self.dedup_containment is not None or self.dedup_iou is not None:

@@ -63,6 +63,11 @@ async def create_table(
 ) -> TablePublic:
     store = request.app.state.store
     normalized_num = payload.table_number.strip()
+    if not normalized_num:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Table number cannot be empty or whitespace",
+        )
     if any(t["table_number"].strip().lower() == normalized_num.lower() for t in store.list_tables(current_user.restaurant_id)):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -116,8 +121,15 @@ async def update_table(
     if not prev:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Table not found")
     updates = payload.model_dump(exclude_none=True)
+    if "camera_id" in payload.model_fields_set and payload.camera_id is None:
+        updates["camera_id"] = None
     if "table_number" in updates and updates["table_number"] is not None:
         normalized_num = updates["table_number"].strip()
+        if not normalized_num:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Table number cannot be empty or whitespace",
+            )
         if any(
             t["id"] != table_id and t["table_number"].strip().lower() == normalized_num.lower()
             for t in store.list_tables(current_user.restaurant_id)
@@ -153,10 +165,34 @@ async def delete_table(
     request: Request,
     current_user: UserPublic = Depends(require_role(UserRole.ADMIN)),
 ) -> None:
-    deleted = request.app.state.store.delete_table(current_user.restaurant_id, table_id)
+    store = request.app.state.store
+    existing = store.get_table(current_user.restaurant_id, table_id)
+    if not existing:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Table not found")
+    if existing.get("status") == TableStatus.OCCUPIED.value:
+        now_dt = datetime.now(timezone.utc)
+        started_str = existing.get("occupied_since")
+        dur_sec = 0
+        if started_str:
+            try:
+                started_dt = datetime.fromisoformat(started_str)
+                if started_dt.tzinfo is None:
+                    started_dt = started_dt.replace(tzinfo=timezone.utc)
+                dur_sec = max(0, int((now_dt - started_dt).total_seconds()))
+            except Exception:
+                dur_sec = 0
+        store.close_active_occupancy_session(
+            current_user.restaurant_id, table_id, now_dt.isoformat(), dur_sec
+        )
+    deleted = store.delete_table(current_user.restaurant_id, table_id)
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Table not found")
+    cv_runner = getattr(request.app.state, "cv_runner", None)
+    if cv_runner and existing.get("camera_id"):
+        cv_runner.refresh_camera_rois(current_user.restaurant_id, existing["camera_id"])
     await request.app.state.ws_manager.broadcast(current_user.restaurant_id, "table_deleted", {"id": table_id})
+    overview = request.app.state.state_manager.build_overview(current_user.restaurant_id)
+    await request.app.state.ws_manager.broadcast(current_user.restaurant_id, "overview_updated", overview.model_dump())
 
 
 @router.post("/api/tables/{table_id}/status", response_model=TablePublic)

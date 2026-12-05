@@ -13,10 +13,11 @@ Related documentation:
 
 ## 1. Executive Summary
 
-- **Total Verified Automated Test Suite:** **`67 passed, 0 failed, 0 skipped`** in `103.86s` across `backend/tests/` and `cv_engine/tests/` (preserving all `62` prior CV, security, and full-stack tests while adding `4` comprehensive backend/DB/RBAC validation suites and `1` full-chain 4-viewport Playwright UI suite).
-- **Frontend Production Build:** Verified clean TypeScript compilation (`tsc -b`) and Vite bundle (`frontend/dist/`, `2066 modules transformed`, built in `4.16s`).
-- **Bugs Discovered & Fixed During Audit:** `5` concrete backend/UI issues remediated cleanly without breaking database backwards compatibility (see Section 3).
-- **4-Viewport Live UI Audit (`36` page/viewport checks):** `0px` horizontal overflow across all `9` pages at `1440x900` (Desktop), `1280x800` (Laptop), `768x1024` (Tablet), and `390x844` (Mobile), with `0` console errors, `0` uncaught `pageerror` exceptions, and `0` unexpected `>= 400` HTTP responses.
+- **Total Verified Automated Test Suite:** **`71 passed, 0 failed, 0 skipped`** in `111.20s` across `backend/tests/` and `cv_engine/tests/` (preserving all `62` prior tests, `5` Phase 5 Extension full-system & 4-viewport tests, and `4` new Stage B release-audit regression tests in [`backend/tests/test_release_audit_fixes.py`](../backend/tests/test_release_audit_fixes.py)).
+- **Frontend Production Build:** Verified clean TypeScript compilation (`tsc -b`) and Vite bundle (`frontend/dist/`, `2066 modules transformed`, built in `1.77s`).
+- **Clean Environment Boot Check:** Verified fresh FastAPI Uvicorn boot against an isolated empty SQLite database (`GET /api/health` -> `ok`), initial `/api/auth/setup`, seeded `500`-customer / `2,111`-bill demo generation, and `PRAGMA foreign_key_check == []` (`0` violations).
+- **Stage B Bugs Discovered & Remediated:** See [`docs/final-release-audit.md`](final-release-audit.md) for the complete severity-categorized audit and fixed items (`C-01`..`C-05`, `H-01`..`H-05`, `H-07`..`H-08`, `H-10`..`H-16`, `M-01`..`M-03`, `M-07`).
+- **4-Viewport Live UI Audit (`36` page/viewport checks):** `0px` horizontal overflow (`<= 1px`) across all `9` primary pages at `1440x900` (Desktop), `1280x800` (Laptop), `768x1024` (Tablet), and `390x844` (Mobile), with `0` console errors, `0` uncaught `pageerror` exceptions, and `0` unexpected `>= 400` HTTP responses. *(Note: `TableDetailDrawer` mobile status badge wrapping and form error alerts on `ReservationsPage`, `SettingsPage`, `AnalyticsPage`, `WaitlistPage`, `DemoControlBar`, `CameraManagementPage`, and `VideoTestingPage` were hardened directly in Stage B after the audit.)*
 
 ---
 
@@ -102,5 +103,5 @@ Executed against genuine isolated Uvicorn + built React Vite Preview (`frontend/
 
 ## 6. Scientific & Operational Scope Boundary
 
-- **Verified Automatically:** Full software logic, Paise-precision GST arithmetic, customer consent/anonymization, SQLite WAL foreign-key integrity, RBAC/multi-tenant boundaries, synthetic video-to-WebSocket occupancy transitions, and 4-viewport responsive DOM behavior (`67 passed, 0 failed`).
-- **Remaining Outside Scope (Not Claimed):** Real-world RTSP CCTV field accuracy (`labelled_real` dataset remains pending physical multi-camera collection) and commercial third-party cloud POS webhook credentials (standalone ingestion contracts via `/api/intelligence/pos/import` are implemented and verified locally).
+- **Verified Automatically:** Full software logic, Paise-precision GST arithmetic, customer consent/anonymization, SQLite WAL foreign-key integrity, RBAC/multi-tenant boundaries, IPv4-mapped IPv6 SSRF blocking, restarted Video Sandbox tenant ownership, live autonomous join/split occupancy seeding, synthetic video-to-WebSocket occupancy transitions, and 4-viewport responsive DOM behavior (`71 passed, 0 failed`, clean empty-DB startup verified).
+- **Remaining Outside Scope (Not Claimed):** Real-world RTSP CCTV field accuracy (`labelled_real` dataset remains pending physical multi-camera collection), live multi-camera runtime homography fusion via `get_unified_layout()`, full Firestore production query parity beyond SQLite default, and commercial third-party cloud POS webhook credentials (standalone ingestion contracts via `/api/intelligence/pos/import` are verified locally).

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -114,6 +115,7 @@ class StateManager:
         self._active_cv_count_fn = active_cv_count_fn
         self._heartbeat_interval_seconds = heartbeat_interval_seconds
         self._last_camera_heartbeat: Dict[str, float] = {}
+        self._lock = threading.RLock()
 
     def set_active_cv_count_fn(self, fn: Callable[[], int]) -> None:
         self._active_cv_count_fn = fn
@@ -249,6 +251,27 @@ class StateManager:
         notes: Optional[str] = None,
         actor: str = "system",
     ) -> Optional[TablePublic]:
+        with self._lock:
+            return self._transition_table_status_locked(
+                restaurant_id,
+                table_id,
+                new_status,
+                source,
+                detected_people_count=detected_people_count,
+                notes=notes,
+                actor=actor,
+            )
+
+    def _transition_table_status_locked(
+        self,
+        restaurant_id: str,
+        table_id: str,
+        new_status: TableStatus,
+        source: StatusSource,
+        detected_people_count: Optional[int] = None,
+        notes: Optional[str] = None,
+        actor: str = "system",
+    ) -> Optional[TablePublic]:
         table = self._store.get_table(restaurant_id, table_id)
         if not table:
             return None
@@ -367,6 +390,13 @@ class StateManager:
 
             overview = self.build_overview(restaurant_id)
             self._ws.broadcast_threadsafe(restaurant_id, "overview_updated", overview.model_dump())
+        elif (
+            old_status == TableStatus.OCCUPIED
+            and detected_people_count is not None
+            and detected_people_count != int(table.get("detected_people_count", 0))
+        ):
+            overview = self.build_overview(restaurant_id)
+            self._ws.broadcast_threadsafe(restaurant_id, "overview_updated", overview.model_dump())
 
         return table_pub
 
@@ -379,6 +409,17 @@ class StateManager:
         timestamp: str,
     ) -> List[TablePublic]:
         """Process real CV detection outputs for tables linked to a camera."""
+        with self._lock:
+            return self._apply_cv_batch_locked(restaurant_id, camera_id, detections, person_boxes, timestamp)
+
+    def _apply_cv_batch_locked(
+        self,
+        restaurant_id: str,
+        camera_id: str,
+        detections: List[Dict[str, Any]],
+        person_boxes: List[List[float]],
+        timestamp: str,
+    ) -> List[TablePublic]:
         restaurant = self._store.get_restaurant(restaurant_id)
         auto_clean = bool(restaurant.get("auto_needs_cleaning", True)) if restaurant else True
 
@@ -529,6 +570,17 @@ class StateManager:
         zone_default: Optional[str] = None,
     ) -> List[TablePublic]:
         """Reconcile autonomously detected logical tables (including joins/splits/moves) into storage & WS."""
+        with self._lock:
+            return self._apply_layout_update_locked(restaurant_id, camera_id, logical_tables, events, zone_default)
+
+    def _apply_layout_update_locked(
+        self,
+        restaurant_id: str,
+        camera_id: str,
+        logical_tables: List[Dict[str, Any]],
+        events: Optional[List[Dict[str, Any]]] = None,
+        zone_default: Optional[str] = None,
+    ) -> List[TablePublic]:
         events = events or []
         cam = self._store.get_camera(restaurant_id, camera_id)
         default_zone = zone_default or (cam["zone"] if cam else "Main Dining")
@@ -540,9 +592,19 @@ class StateManager:
         ]
         by_number = {t["table_number"]: t for t in existing_rows}
         target_numbers = {lt["logical_id"] for lt in logical_tables}
+        claimed_physical_ids: set[str] = set()
+        for lt in logical_tables:
+            claimed_physical_ids.update(lt.get("physical_ids") or [lt["logical_id"]])
 
-        # Close open occupancy sessions & remove superseded rows (e.g. T1, T2 merged into T1+T2, or vice versa)
-        superseded_rows = [t for t in existing_rows if t["table_number"] not in target_numbers]
+        # Close open occupancy sessions & remove superseded rows (merged/split or retired auto-detected rows),
+        # while preserving manually created camera tables whose physical IDs were not merged/split.
+        superseded_rows = []
+        for t in existing_rows:
+            if t["table_number"] in target_numbers:
+                continue
+            row_phys = set(t.get("constituent_physical_ids") or [t["table_number"]])
+            if t.get("is_auto_detected", False) or bool(row_phys & claimed_physical_ids):
+                superseded_rows.append(t)
         superseded_by_phys: Dict[str, Dict[str, Any]] = {}
         for row in superseded_rows:
             phys_list = row.get("constituent_physical_ids") or [row["table_number"]]
@@ -616,8 +678,8 @@ class StateManager:
                 ]
                 occupied_since = min(prev_occupied) if prev_occupied else now_iso
             elif len(phys_ids) > 1 and any(a.get("status") == TableStatus.OCCUPIED.value for a in ancestor_rows):
-                # When people were just tracked on one member right before join, keep occupied if no fresh attr count contradicted
-                if "detected_people_count" not in lt:
+                # Preserve confirmed occupancy across join even if attribution returned 0 on the transition frame
+                if int(lt.get("detected_people_count", 0)) == 0:
                     new_status = TableStatus.OCCUPIED.value
                     new_people = sum(int(a.get("detected_people_count", 0)) for a in ancestor_rows) or 1
                     prev_occupied = [

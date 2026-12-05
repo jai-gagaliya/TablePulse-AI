@@ -3,14 +3,18 @@ import { CalendarPlus, Check, X } from 'lucide-react';
 import { api } from '../api/client';
 import { useApp } from '../context/AppContext';
 
+function toLocalDateTimeInput(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function ReservationsPage() {
   const { reservations, tables, settings, refreshAll } = useApp();
   const [guestName, setGuestName] = useState('');
   const [partySize, setPartySize] = useState(4);
-  const [reservedFor, setReservedFor] = useState(() => {
-    const d = new Date(Date.now() + 60 * 60 * 1000);
-    return d.toISOString().slice(0, 16);
-  });
+  const [reservedFor, setReservedFor] = useState(() =>
+    toLocalDateTimeInput(new Date(Date.now() + 60 * 60 * 1000))
+  );
   const [tableId, setTableId] = useState('');
   const [preferredZone, setPreferredZone] = useState(settings?.zones?.[0] || 'Main Dining');
   const [notes, setNotes] = useState('');
@@ -40,7 +44,7 @@ export function ReservationsPage() {
     }
   };
 
-  const handleStatus = async (resId: string, status: 'SEATED' | 'CANCELLED') => {
+  const handleStatus = async (resId: string, status: 'SEATED' | 'COMPLETED' | 'CANCELLED') => {
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -207,6 +211,19 @@ export function ReservationsPage() {
                     </button>
                   </div>
                 )}
+                {r.status === 'SEATED' && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleStatus(r.id, 'COMPLETED')}
+                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      Complete
+                    </button>
+                  </div>
+                )}
               </div>
             ))
           )}
@@ -282,6 +299,17 @@ export function ReservationsPage() {
                             <X className="h-4 w-4" />
                           </button>
                         </div>
+                      )}
+                      {r.status === 'SEATED' && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleStatus(r.id, 'COMPLETED')}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          Complete
+                        </button>
                       )}
                     </td>
                   </tr>

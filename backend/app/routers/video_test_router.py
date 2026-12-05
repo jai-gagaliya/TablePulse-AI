@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api/video-test", tags=["Video Testing"])
 class VideoRegionItem(BaseModel):
     table_id: str
     table_number: str
-    polygon: List[dict]
+    polygon: List[dict] = Field(min_length=3)
 
 
 class VideoRegionsUpdate(BaseModel):

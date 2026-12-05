@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
@@ -126,8 +127,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(cv_ingest_router)
 
     if cfg.app_env.lower() == "production":
+        _prod_logger = logging.getLogger(__name__)
+
         @app.exception_handler(Exception)
         async def _prod_exception_handler(request: Request, exc: Exception):
+            _prod_logger.exception("Unhandled exception on %s %s", request.method, request.url.path, exc_info=exc)
             return JSONResponse(
                 status_code=500,
                 content={"detail": "Internal server error"},

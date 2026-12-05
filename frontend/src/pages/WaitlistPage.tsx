@@ -40,7 +40,8 @@ export function WaitlistPage() {
   };
 
   const handleSeat = async (entryId: string, fallbackTableId: string) => {
-    const tid = seatChoice[entryId] || fallbackTableId;
+    const selected = seatChoice[entryId];
+    const tid = availableTables.some((t) => t.id === selected) ? selected : fallbackTableId;
     if (!tid) return;
     setBusy(true);
     setError(null);
@@ -69,9 +70,12 @@ export function WaitlistPage() {
 
   const handleCancel = async (entryId: string) => {
     setBusy(true);
+    setError(null);
     try {
       await api.cancelWaitlist(entryId);
       await refreshWaitlist();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to cancel waiting list entry');
     } finally {
       setBusy(false);
     }

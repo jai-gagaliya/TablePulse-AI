@@ -29,6 +29,17 @@ export function SettingsPage() {
   const [staffRole, setStaffRole] = useState<UserRole>('receptionist');
 
   useEffect(() => {
+    if (!settings) return;
+    setName(settings.name);
+    setOccupySec(settings.occupy_confirm_seconds);
+    setVacateSec(settings.vacate_confirm_seconds);
+    setGraceSec(settings.grace_period_seconds);
+    setAutoClean(settings.auto_needs_cleaning);
+    setYoloModel(settings.yolo_model || 'yolov8s.pt');
+    if (settings.zones?.length) setTblZone((prev) => prev || settings.zones[0]);
+  }, [settings]);
+
+  useEffect(() => {
     api.listUsers().then(setStaff).catch(() => {});
   }, []);
 
@@ -63,7 +74,7 @@ export function SettingsPage() {
         capacity: tblCap,
         zone: tblZone,
         floor_x: 8 + (count % 4) * 21,
-        floor_y: 12 + Math.floor(count / 4) * 24,
+        floor_y: 12 + (Math.floor(count / 4) % 4) * 20,
         camera_id: tblCamId || null,
       });
       setTblNum('');
@@ -276,8 +287,13 @@ export function SettingsPage() {
                 type="button"
                 aria-label={`Delete ${t.table_number}`}
                 onClick={async () => {
-                  await api.deleteTable(t.id);
-                  await refreshAll();
+                  setErrorMsg(null);
+                  try {
+                    await api.deleteTable(t.id);
+                    await refreshAll();
+                  } catch (err: unknown) {
+                    setErrorMsg(err instanceof Error ? err.message : 'Unable to delete table');
+                  }
                 }}
                 className="text-slate-400 hover:text-rose-600"
               >

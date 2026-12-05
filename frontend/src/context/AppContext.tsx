@@ -113,9 +113,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     api
       .me()
-      .then(async (u) => {
+      .then((u) => {
         setUser(u);
-        await refreshAll();
+        refreshAll().catch(() => {});
       })
       .catch(() => {
         setStoredToken(null);
@@ -252,12 +252,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     api.logout().catch(() => {});
     setStoredToken(null);
     setUser(null);
+    setSettings(null);
     setOverview(null);
     setTables([]);
     setCameras([]);
     setWaitlist([]);
     setReservations([]);
     setNotifications([]);
+    setAutoCycleRunning(false);
+    setCvOverlayBoxes({});
+    setVideoTestSession(null);
+    setToast(null);
   };
 
   return (

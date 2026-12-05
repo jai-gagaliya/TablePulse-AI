@@ -6,6 +6,7 @@ All events generated here are tagged with StatusSource.DEMO_SIM and never masque
 
 from __future__ import annotations
 
+import logging
 import random
 import threading
 import uuid
@@ -51,12 +52,16 @@ class DemoService:
         self._vault = vault
         self._state = state_manager
         self._ws = ws_manager
-        self._auto_stop = threading.Event()
-        self._auto_thread: Optional[threading.Thread] = None
-        self._auto_restaurant_id: Optional[str] = None
+        self._cycle_lock = threading.Lock()
+        self._auto_cycles: Dict[str, tuple[threading.Event, threading.Thread]] = {}
+        self._logger = logging.getLogger(__name__)
 
-    def is_auto_running(self) -> bool:
-        return bool(self._auto_thread and self._auto_thread.is_alive() and not self._auto_stop.is_set())
+    def is_auto_running(self, restaurant_id: Optional[str] = None) -> bool:
+        with self._cycle_lock:
+            if restaurant_id is not None:
+                entry = self._auto_cycles.get(restaurant_id)
+                return bool(entry and entry[1].is_alive() and not entry[0].is_set())
+            return any(th.is_alive() and not ev.is_set() for ev, th in self._auto_cycles.values())
 
     def activate(self, restaurant_id: str, seed_sample_data: bool = True) -> Dict[str, Any]:
         self._store.update_restaurant(restaurant_id, {"demo_mode_active": True})
@@ -64,10 +69,10 @@ class DemoService:
             self.seed_sample_floor_plan(restaurant_id)
         overview = self._state.build_overview(restaurant_id)
         self._ws.broadcast_threadsafe(restaurant_id, "overview_updated", overview.model_dump())
-        return {"demo_mode_active": True, "auto_cycle_running": self.is_auto_running()}
+        return {"demo_mode_active": True, "auto_cycle_running": self.is_auto_running(restaurant_id)}
 
     def deactivate(self, restaurant_id: str) -> Dict[str, Any]:
-        self.stop_auto_cycle()
+        self.stop_auto_cycle(restaurant_id)
         self._store.update_restaurant(restaurant_id, {"demo_mode_active": False})
         overview = self._state.build_overview(restaurant_id)
         self._ws.broadcast_threadsafe(restaurant_id, "overview_updated", overview.model_dump())
@@ -163,8 +168,8 @@ class DemoService:
                     }
                 )
 
-        # Seed a few historical completed sessions so analytics and wait predictions have real DB basis
-        for ago_hours, dur_min, party, tbl_idx in [(4, 42, 4, 1), (3, 36, 2, 6), (2, 54, 5, 2), (1, 31, 3, 4)]:
+        # Seed a few historical completed sessions on non-occupied tables so active sessions stay open
+        for ago_hours, dur_min, party, tbl_idx in [(4, 42, 4, 1), (3, 36, 2, 3), (2, 54, 5, 6), (1, 31, 3, 8)]:
             t = created_tables[tbl_idx]
             st = now - timedelta(hours=ago_hours)
             en = st + timedelta(minutes=dur_min)
@@ -290,32 +295,44 @@ class DemoService:
         )
 
     def start_auto_cycle(self, restaurant_id: str, interval_seconds: float = 8.0) -> None:
-        self.stop_auto_cycle()
-        self._auto_restaurant_id = restaurant_id
-        self._auto_stop.clear()
+        self.stop_auto_cycle(restaurant_id)
+        stop_ev = threading.Event()
 
         def _loop() -> None:
-            while not self._auto_stop.wait(interval_seconds):
-                rest = self._store.get_restaurant(restaurant_id)
-                if not rest or not rest.get("demo_mode_active"):
-                    break
-                tables = self._store.list_tables(restaurant_id)
-                if not tables:
-                    continue
-                t = random.choice(tables)
-                st = t["status"]
-                if st == TableStatus.AVAILABLE.value:
-                    self.simulate_table_occupy(restaurant_id, t["id"])
-                elif st == TableStatus.OCCUPIED.value:
-                    self.simulate_table_vacate(restaurant_id, t["id"], needs_cleaning=True)
-                elif st == TableStatus.NEEDS_CLEANING.value:
-                    self.simulate_table_vacate(restaurant_id, t["id"], needs_cleaning=False)
+            while not stop_ev.wait(interval_seconds):
+                try:
+                    rest = self._store.get_restaurant(restaurant_id)
+                    if not rest or not rest.get("demo_mode_active"):
+                        break
+                    tables = self._store.list_tables(restaurant_id)
+                    if not tables:
+                        continue
+                    t = random.choice(tables)
+                    st = t["status"]
+                    if st == TableStatus.AVAILABLE.value:
+                        self.simulate_table_occupy(restaurant_id, t["id"])
+                    elif st == TableStatus.OCCUPIED.value:
+                        self.simulate_table_vacate(restaurant_id, t["id"], needs_cleaning=True)
+                    elif st == TableStatus.NEEDS_CLEANING.value:
+                        self.simulate_table_vacate(restaurant_id, t["id"], needs_cleaning=False)
+                except Exception:
+                    self._logger.exception("Demo auto-cycle step failed for %s", restaurant_id)
 
-        self._auto_thread = threading.Thread(target=_loop, name="demo-auto-cycle", daemon=True)
-        self._auto_thread.start()
+        th = threading.Thread(target=_loop, name=f"demo-auto-{restaurant_id[:8]}", daemon=True)
+        with self._cycle_lock:
+            self._auto_cycles[restaurant_id] = (stop_ev, th)
+        th.start()
 
-    def stop_auto_cycle(self) -> None:
-        self._auto_stop.set()
-        if self._auto_thread and self._auto_thread.is_alive():
-            self._auto_thread.join(timeout=2.0)
-        self._auto_thread = None
+    def stop_auto_cycle(self, restaurant_id: Optional[str] = None) -> None:
+        with self._cycle_lock:
+            if restaurant_id is not None:
+                entry = self._auto_cycles.pop(restaurant_id, None)
+                targets = [entry] if entry else []
+            else:
+                targets = list(self._auto_cycles.values())
+                self._auto_cycles.clear()
+        for ev, _ in targets:
+            ev.set()
+        for _, th in targets:
+            if th.is_alive():
+                th.join(timeout=2.0)

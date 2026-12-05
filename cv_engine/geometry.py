@@ -9,6 +9,7 @@ Supports:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from enum import Enum
 from typing import Dict, List, Sequence, Tuple
@@ -146,7 +147,9 @@ def box_polygon_overlap_ratio(box: PersonBox, polygon: Sequence[Point], grid_siz
     Uses OpenCV polygon rasterization inside the person bounding box so both convex
     and non-convex (L-shaped, U-shaped, concave) polygons are handled accurately.
     """
-    if box.area <= 1e-9 or len(polygon) < 3:
+    if box.area <= 1e-9 or box.width <= 1e-6 or box.height <= 1e-6 or len(polygon) < 3:
+        return 0.0
+    if not all(math.isfinite(v) for v in (box.x1, box.y1, box.x2, box.y2)):
         return 0.0
 
     bw = box.width

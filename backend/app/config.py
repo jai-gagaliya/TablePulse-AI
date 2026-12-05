@@ -48,13 +48,21 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     trusted_proxy_ips: str = "127.0.0.1,::1"
 
-    # CV defaults
+    # CV defaults (synchronized with .env.example)
     cv_yolo_model: str = "yolov8s.pt"
     cv_confidence_threshold: float = 0.40
     cv_occupy_confirm_seconds: float = 5.0
     cv_vacate_confirm_seconds: float = 12.0
     cv_grace_period_seconds: float = 6.0
+    cv_confirm_grace_seconds: float = 6.0
     cv_target_fps: float = 4.0
+    cv_min_overlap_ratio: float = 0.24
+    cv_occupancy_sensitivity: str = "balanced"
+    cv_posture_filter: bool = True
+    cv_autonomous_layout: bool = True
+    cv_table_model: str = "yolov8s-seg.pt"
+    cv_table_confidence: float = 0.24
+    cv_layout_scan_interval: float = 1.2
 
     @property
     def cors_origin_list(self) -> List[str]:

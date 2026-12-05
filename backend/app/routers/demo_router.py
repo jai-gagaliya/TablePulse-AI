@@ -31,7 +31,7 @@ async def demo_status(
     rest = request.app.state.store.get_restaurant(current_user.restaurant_id)
     return {
         "demo_mode_active": bool(rest and rest.get("demo_mode_active")),
-        "auto_cycle_running": request.app.state.demo_service.is_auto_running(),
+        "auto_cycle_running": request.app.state.demo_service.is_auto_running(current_user.restaurant_id),
     }
 
 
@@ -72,7 +72,7 @@ async def stop_auto_cycle(
     request: Request,
     current_user: UserPublic = Depends(require_role(UserRole.ADMIN, UserRole.RECEPTIONIST)),
 ) -> dict:
-    request.app.state.demo_service.stop_auto_cycle()
+    request.app.state.demo_service.stop_auto_cycle(current_user.restaurant_id)
     return {"auto_cycle_running": False}
 
 

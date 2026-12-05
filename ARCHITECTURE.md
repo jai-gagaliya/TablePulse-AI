@@ -83,6 +83,16 @@
 - Promoted `yolov8s.pt` as recommended default across `.env.example`, `backend/app/config.py`, `cv_engine/config.py`, and `restaurants.yolo_model` (with SQLite forward migration and Admin Settings selector; no mid-stream live model switching).
 - Verified with `pytest backend/tests/ cv_engine/tests/ -v` (20/20 passed), `npm run build`, extended 60s stability suite, `Restoracio_en_Limo_CC_BY_SA_4.0.webm` exploratory validation, and Playwright 4-viewport verification.
 
+### Phases 4, 5, 6 & Final Release Readiness — Canonical Documentation
+For the complete architecture, autonomous table tracking & joining/separation pipelines, POS/customer intelligence modules, security hardening, and verified validation reports across later phases, see:
+- [`docs/architecture.md`](docs/architecture.md)
+- [`docs/cv-pipeline.md`](docs/cv-pipeline.md)
+- [`docs/table-layout-intelligence.md`](docs/table-layout-intelligence.md)
+- [`docs/phase5-error-analysis.md`](docs/phase5-error-analysis.md)
+- [`docs/phase5-improvement-report.md`](docs/phase5-improvement-report.md)
+- [`docs/full-system-validation-report.md`](docs/full-system-validation-report.md)
+- [`docs/final-release-audit.md`](docs/final-release-audit.md)
+
 
 
 

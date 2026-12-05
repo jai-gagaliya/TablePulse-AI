@@ -124,14 +124,22 @@ export function VideoTestingPage() {
   };
 
   const handleDeleteVideo = async (vid: TestVideoItem) => {
-    await api.deleteTestVideo(vid.id);
-    const list = await api.listTestVideos();
-    setVideos(list);
-    if (selectedVideo?.id === vid.id) {
-      setSelectedVideo(list[0] ?? null);
-      setRegions(list[0]?.regions || []);
-      setVideoTestSession(null);
-      setAnnotatedUrl(null);
+    setError(null);
+    try {
+      await api.deleteTestVideo(vid.id);
+      const list = await api.listTestVideos();
+      setVideos(list);
+      if (selectedVideo?.id === vid.id) {
+        setSelectedVideo(list[0] ?? null);
+        setRegions(list[0]?.regions || []);
+        setVideoTestSession(null);
+        setAnnotatedUrl((old) => {
+          if (old) URL.revokeObjectURL(old);
+          return null;
+        });
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to delete video');
     }
   };
 
@@ -199,8 +207,13 @@ export function VideoTestingPage() {
 
   const handleStopDetection = async () => {
     if (!videoTestSession) return;
-    const snap = await api.stopVideoTestSession(videoTestSession.session_id);
-    setVideoTestSession(snap);
+    setError(null);
+    try {
+      const snap = await api.stopVideoTestSession(videoTestSession.session_id);
+      setVideoTestSession(snap);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to stop video test session');
+    }
   };
 
   return (
@@ -211,7 +224,7 @@ export function VideoTestingPage() {
             External Video Testing Sandbox
           </h1>
           <p className="text-xs text-slate-500">
-            Upload restaurant test footage (MP4, AVI, MOV, MKV), draw table ROIs, and validate the live YOLO + OpenCV occupancy pipeline separately from CCTV streams.
+            Upload restaurant test footage (MP4, AVI, MOV, MKV, WebM), draw table ROIs, and validate the live YOLO + OpenCV occupancy pipeline separately from CCTV streams.
           </p>
         </div>
 
@@ -249,6 +262,14 @@ export function VideoTestingPage() {
                   setSelectedVideo(v);
                   setRegions(v.regions || []);
                   setFrameIndex(0);
+                  setAnnotatedUrl((old) => {
+                    if (old) URL.revokeObjectURL(old);
+                    return null;
+                  });
+                  setOriginalSessionUrl((old) => {
+                    if (old) URL.revokeObjectURL(old);
+                    return null;
+                  });
                 }}
                 className={`cursor-pointer rounded-xl border p-4 transition ${
                   active ? 'border-slate-900 bg-white ring-1 ring-slate-900' : 'border-slate-200 bg-white hover:border-slate-300'
@@ -259,17 +280,19 @@ export function VideoTestingPage() {
                     <Film className="h-4 w-4 shrink-0 text-slate-500" />
                     <span className="truncate text-xs font-semibold text-slate-900">{v.filename}</span>
                   </div>
-                  <button
-                    type="button"
-                    aria-label={`Delete ${v.filename}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDeleteVideo(v);
-                    }}
-                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {!v.is_shared && (
+                    <button
+                      type="button"
+                      aria-label={`Delete ${v.filename}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteVideo(v);
+                      }}
+                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
                 <div className="mt-2 text-[11px] text-slate-500">
                   {v.width}×{v.height} • {v.fps} FPS • {v.duration_seconds}s • {(v.size_bytes / (1024 * 1024)).toFixed(2)} MB

@@ -6,9 +6,12 @@ Strictly respects consent: never creates customer profiles without explicit cust
 
 from __future__ import annotations
 
+import threading
 import uuid
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
+
+_POS_BILLING_LOCK = threading.RLock()
 
 from fastapi import HTTPException, status
 
@@ -104,6 +107,18 @@ def ingest_bill(
     is_demo: bool = False,
 ) -> BillPublic:
     """Validate items & decimals, handle optional consented customer linkage, and record the bill cleanly."""
+    with _POS_BILLING_LOCK:
+        return _ingest_bill_locked(store, restaurant_id, payload, actor, state_manager, is_demo)
+
+
+def _ingest_bill_locked(
+    store: StorageBackend,
+    restaurant_id: str,
+    payload: BillCreateRequest | POSBillImportRequest,
+    actor: UserPublic,
+    state_manager: Optional[StateManager] = None,
+    is_demo: bool = False,
+) -> BillPublic:
     pos_ext_id = getattr(payload, "pos_external_id", None)
     pos_source = getattr(payload, "pos_source", "MANUAL_DRAWER")
     if pos_ext_id:
@@ -274,6 +289,17 @@ def ingest_bill(
 
 
 def apply_bill_refund(
+    store: StorageBackend,
+    restaurant_id: str,
+    bill_id: str,
+    payload: BillRefundRequest,
+    actor: UserPublic,
+) -> BillPublic:
+    with _POS_BILLING_LOCK:
+        return _apply_bill_refund_locked(store, restaurant_id, bill_id, payload, actor)
+
+
+def _apply_bill_refund_locked(
     store: StorageBackend,
     restaurant_id: str,
     bill_id: str,

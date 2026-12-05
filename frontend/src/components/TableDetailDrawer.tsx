@@ -54,10 +54,13 @@ export function TableDetailDrawer({ table, onClose }: TableDetailDrawerProps) {
       if (!dlg.open) dlg.showModal();
       api.getMenuCatalog().then((cat) => {
         setMenuCatalog(cat);
+        setSelectedMenuIdx(0);
         if (cat.length > 0) {
           setBillItems([{ ...cat[0], quantity: 1 }]);
         }
-      }).catch(() => { });
+      }).catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : 'Failed to load menu catalog');
+      });
     } else if (dlg.open) {
       dlg.close();
     }
@@ -217,7 +220,7 @@ export function TableDetailDrawer({ table, onClose }: TableDetailDrawerProps) {
         <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
           <div>
             <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">Current Status</div>
-            <div className="mt-1 flex items-center gap-2">
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
               <TableStatusBadge status={table.status} />
               <SourceTag source={table.status_source} />
             </div>

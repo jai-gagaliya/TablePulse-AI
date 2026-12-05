@@ -4,20 +4,24 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
 
-BACKEND_HOST="${BACKEND_HOST:-127.0.0.1}"
-BACKEND_PORT="${BACKEND_PORT:-8000}"
-FRONTEND_HOST="${FRONTEND_HOST:-127.0.0.1}"
-FRONTEND_PORT="${FRONTEND_PORT:-5173}"
-
-# Prevent shell proxy variables from hijacking loopback /api, /ws, and RTSP checks
-unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy
-
 if [[ -f "$ROOT_DIR/.env" ]]; then
   set -a
   # shellcheck disable=SC1091
   source "$ROOT_DIR/.env"
   set +a
 fi
+
+BACKEND_HOST="${BACKEND_HOST:-${HOST:-127.0.0.1}}"
+BACKEND_PORT="${BACKEND_PORT:-${PORT:-8000}}"
+FRONTEND_HOST="${FRONTEND_HOST:-127.0.0.1}"
+FRONTEND_PORT="${FRONTEND_PORT:-5173}"
+
+# Ensure Vite dev proxy matches configured backend host/port
+export VITE_BACKEND_URL="${VITE_BACKEND_URL:-http://${BACKEND_HOST}:${BACKEND_PORT}}"
+export VITE_WS_URL="${VITE_WS_URL:-ws://${BACKEND_HOST}:${BACKEND_PORT}}"
+
+# Prevent shell proxy variables from hijacking loopback /api, /ws, and RTSP checks
+unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy
 
 UVICORN_BIN="$ROOT_DIR/.venv/bin/uvicorn"
 PYTHON_BIN="$ROOT_DIR/.venv/bin/python"
@@ -79,7 +83,7 @@ trap cleanup EXIT
 
 echo "Starting TablePulse AI Backend on http://${BACKEND_HOST}:${BACKEND_PORT} ..."
 "$UVICORN_BIN" backend.app.main:app --host "$BACKEND_HOST" --port "$BACKEND_PORT" \
-  > >(sed -l 's/^/[backend] /') 2>&1 &
+  > >(awk '{print "[backend] " $0; fflush()}') 2>&1 &
 BACKEND_PID=$!
 
 # Wait for backend health check
@@ -105,7 +109,7 @@ echo "Backend ready. Starting Vite Frontend on http://${FRONTEND_HOST}:${FRONTEN
 (
   cd "$ROOT_DIR/frontend"
   exec npm run dev -- --host "$FRONTEND_HOST" --port "$FRONTEND_PORT"
-) > >(sed -l 's/^/[frontend] /') 2>&1 &
+) > >(awk '{print "[frontend] " $0; fflush()}') 2>&1 &
 FRONTEND_PID=$!
 
 # Wait for frontend dev server

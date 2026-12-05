@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AppShell, type NavTab } from './components/AppShell';
 import { AppProvider, useApp } from './context/AppContext';
 import { AnalyticsPage } from './pages/AnalyticsPage';
@@ -15,6 +15,10 @@ import { WaitlistPage } from './pages/WaitlistPage';
 function DashboardRouter() {
   const { user, loadingAuth } = useApp();
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
+
+  useEffect(() => {
+    if (!user) setActiveTab('overview');
+  }, [user]);
 
   if (loadingAuth) {
     return (

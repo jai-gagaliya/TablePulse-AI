@@ -28,6 +28,9 @@ source .venv/bin/activate
 pip install --upgrade pip
 pip install -r backend/requirements.txt -r cv_engine/requirements.txt
 
+# Optional (needed only for end-to-end Playwright browser verification tests)
+.venv/bin/playwright install chromium
+
 # 2. Frontend dependencies
 cd frontend
 npm install
@@ -132,7 +135,7 @@ Never commit `.env`, `.runtime_keys`, or real RTSP credentials to source control
 
 ### Works Immediately Without CCTV Hardware
 - **Demo Mode**: Activate from Overview or the top bar to simulate customer occupancy, vacates, cleaning cycles, camera disconnects/reconnects, waitlist flow, and live WebSocket updates (`DEMO MODE` badge clearly indicated).
-- **Isolated Video Testing Sandbox**: Upload `.mp4`, `.avi`, `.mov`, `.mkv`, or `.webm` files (or select the included CC-BY-SA clip `Restoracio_en_Limo_CC_BY_SA_4.0.webm`), draw table polygons, start the real YOLOv8 + OpenCV pipeline, and inspect live annotated video + occupancy timelines.
+- **Isolated Video Testing Sandbox**: Upload `.mp4`, `.avi`, `.mov`, `.mkv`, or `.webm` files (or select any local sample clips placed under gitignored `data/test_videos/`), draw table polygons, start the real YOLOv8 + OpenCV pipeline, and inspect live annotated video + occupancy timelines. You can also generate deterministic synthetic test videos cleanly with `.venv/bin/python scripts/evaluation/run_synthetic_suite.py`.
 - **Video-File Camera Emulation**: Under Camera Management, add a `video_file` camera pointing to a local video file to test full live pipeline integration.
 
 ### Requires Physical Camera / RTSP Source

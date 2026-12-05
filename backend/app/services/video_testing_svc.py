@@ -10,7 +10,9 @@ Strictly separated from live CCTV cameras and production database schema:
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 import statistics
 import sys
 import threading
@@ -43,6 +45,7 @@ logger = logging.getLogger(__name__)
 
 ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
 TEST_VIDEOS_DIR = ROOT_DIR / "data" / "test_videos"
+VIDEO_OWNERS_FILE = TEST_VIDEOS_DIR / ".video_owners.json"
 
 
 @dataclass
@@ -125,13 +128,43 @@ class VideoTestingService:
         TEST_VIDEOS_DIR.mkdir(parents=True, exist_ok=True)
         self._scan_existing_videos()
 
+    def _load_owners(self) -> Dict[str, Dict[str, Any]]:
+        if not VIDEO_OWNERS_FILE.exists():
+            return {}
+        try:
+            data = json.loads(VIDEO_OWNERS_FILE.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def _save_owners(self, owners: Dict[str, Dict[str, Any]]) -> None:
+        try:
+            VIDEO_OWNERS_FILE.write_text(json.dumps(owners, indent=2), encoding="utf-8")
+            os.chmod(VIDEO_OWNERS_FILE, 0o600)
+        except OSError:
+            logger.warning("Unable to persist video ownership manifest")
+
     def _scan_existing_videos(self) -> None:
-        """Index any pre-existing test videos under data/test_videos/."""
+        """Index any pre-existing test videos under data/test_videos/ while restoring ownership."""
+        owners = self._load_owners()
+        changed = False
+        existing_filenames = set()
         for p in sorted(TEST_VIDEOS_DIR.iterdir()):
             if p.is_file() and p.suffix.lower() in ALLOWED_VIDEO_EXTENSIONS:
-                meta = self._probe_file(p, vid_id=f"vid_{p.stem[:12]}")
+                existing_filenames.add(p.name)
+                entry = owners.get(p.name)
+                vid_id = str(entry["id"]) if entry and entry.get("id") else f"vid_{p.stem[:12]}"
+                meta = self._probe_file(p, vid_id=vid_id)
                 if meta:
+                    if entry:
+                        meta.restaurant_id = entry.get("restaurant_id")
                     self._videos[meta.id] = meta
+        for fname in list(owners.keys()):
+            if fname not in existing_filenames:
+                owners.pop(fname, None)
+                changed = True
+        if changed:
+            self._save_owners(owners)
 
     def _probe_file(self, path: Path, vid_id: str) -> Optional[VideoMetadata]:
         cap = cv2.VideoCapture(str(path))
@@ -181,6 +214,7 @@ class VideoTestingService:
                         "frame_count": v.frame_count,
                         "duration_seconds": v.duration_seconds,
                         "uploaded_at": v.uploaded_at,
+                        "is_shared": v.restaurant_id is None,
                         "regions": self._regions_by_video.get(v.id, []),
                     }
                 )
@@ -206,6 +240,10 @@ class VideoTestingService:
 
         with self._lock:
             self._videos[vid_id] = meta
+            if restaurant_id is not None:
+                owners = self._load_owners()
+                owners[dest.name] = {"id": vid_id, "restaurant_id": restaurant_id}
+                self._save_owners(owners)
         return {
             "id": meta.id,
             "filename": meta.filename,
@@ -216,6 +254,7 @@ class VideoTestingService:
             "frame_count": meta.frame_count,
             "duration_seconds": meta.duration_seconds,
             "uploaded_at": meta.uploaded_at,
+            "is_shared": restaurant_id is None,
             "regions": [],
         }
 
@@ -231,6 +270,10 @@ class VideoTestingService:
             meta = self._videos.pop(video_id, None)
             self._regions_by_video.pop(video_id, None)
             sessions = [s for s in self._sessions.values() if s.video_id == video_id]
+            if meta:
+                owners = self._load_owners()
+                if owners.pop(meta.filename, None) is not None:
+                    self._save_owners(owners)
         for s in sessions:
             self.stop_session(s.session_id)
         if not meta:
@@ -320,19 +363,27 @@ class VideoTestingService:
             raise ValueError("Define at least one table region before starting occupancy detection.")
 
         # Stop any previously running video-test sessions for this restaurant
-        for existing_id, sess in list(self._sessions.items()):
-            if sess.running and sess.restaurant_id == restaurant_id:
-                self.stop_session(existing_id, restaurant_id=restaurant_id)
+        with self._lock:
+            to_stop = [
+                existing_id
+                for existing_id, sess in self._sessions.items()
+                if sess.running and sess.restaurant_id == restaurant_id
+            ]
+        for existing_id in to_stop:
+            self.stop_session(existing_id, restaurant_id=restaurant_id)
 
         session_id = f"vtest_{uuid.uuid4().hex[:8]}"
         tbl_states: Dict[str, VideoTestTableState] = {}
         for idx, reg in enumerate(active_regions):
+            poly = reg.get("polygon") or []
+            if len(poly) < 3:
+                continue
             tid = str(reg.get("table_id") or f"vt_{idx + 1}")
             tnum = str(reg.get("table_number") or f"T{idx + 1}")
             tbl_states[tid] = VideoTestTableState(
                 table_id=tid,
                 table_number=tnum,
-                polygon=reg["polygon"],
+                polygon=poly,
             )
 
         session = VideoTestSession(
@@ -354,6 +405,10 @@ class VideoTestingService:
         )
         with self._lock:
             self._sessions[session_id] = session
+            # Bound stopped session history to prevent unbounded in-memory growth
+            stopped_ids = [sid for sid, s in self._sessions.items() if not s.running and sid != session_id]
+            for stale_sid in stopped_ids[:-20]:
+                self._sessions.pop(stale_sid, None)
 
         th = threading.Thread(
             target=self._run_video_session,
@@ -530,61 +585,62 @@ class VideoTestingService:
 
     def _run_video_session(self, session: VideoTestSession, meta: VideoMetadata) -> None:
         cap = cv2.VideoCapture(str(meta.path))
-        if not cap.isOpened():
-            with session._lock:
-                session.error = "Unable to open uploaded video file"
-                session.running = False
-            return
-
-        detector = self._get_detector(session.model_name, session.confidence_threshold)
-        table_detector = (
-            self._get_table_detector(enable_contour=session.enable_contour_supplement)
-            if session.autonomous_layout
-            else None
-        )
-        tracker = TemporalOccupancyTracker(
-            occupy_confirm_seconds=session.occupy_confirm_seconds,
-            vacate_confirm_seconds=session.vacate_confirm_seconds,
-            grace_period_seconds=session.grace_period_seconds,
-        )
         try:
-            sens = OccupancySensitivity(session.sensitivity)
-        except ValueError:
-            sens = OccupancySensitivity.BALANCED
+            if not cap.isOpened():
+                with session._lock:
+                    session.error = "Unable to open uploaded video file"
+                return
 
-        rois = [
-            TableROI(
-                table_id=t.table_id,
-                table_number=t.table_number,
-                polygon=[(float(pt["x"]), float(pt["y"])) for pt in t.polygon],
+            detector = self._get_detector(session.model_name, session.confidence_threshold)
+            table_detector = (
+                self._get_table_detector(enable_contour=session.enable_contour_supplement)
+                if session.autonomous_layout
+                else None
             )
-            for t in session.tables.values()
-        ]
-        table_polys = {r.table_id: r.polygon for r in rois}
-
-        table_tracker: Optional[TableTracker] = None
-        layout_engine: Optional[LayoutStateEngine] = None
-        if session.autonomous_layout:
-            seeds = []
-            for r in rois:
-                xs = [p[0] for p in r.polygon]
-                ys = [p[1] for p in r.polygon]
-                seeds.append(SeedTableSpec(physical_id=r.table_number, bbox_norm=(min(xs), min(ys), max(xs), max(ys)), capacity=4))
-            table_tracker = TableTracker(camera_id="vtest", seed_tables=seeds or None, min_confirm_frames=2)
-            layout_engine = LayoutStateEngine(
-                camera_id="vtest",
-                merge_confirm_seconds=max(1.5, min(3.5, session.occupy_confirm_seconds)),
-                separate_confirm_seconds=max(1.5, min(3.5, session.vacate_confirm_seconds)),
-                min_confirm_observations=2,
+            tracker = TemporalOccupancyTracker(
+                occupy_confirm_seconds=session.occupy_confirm_seconds,
+                vacate_confirm_seconds=session.vacate_confirm_seconds,
+                grace_period_seconds=session.grace_period_seconds,
             )
+            try:
+                sens = OccupancySensitivity(session.sensitivity)
+            except ValueError:
+                sens = OccupancySensitivity.BALANCED
 
-        video_fps = meta.fps if meta.fps > 1.0 else 25.0
-        sample_step = max(1, int(round(video_fps / 5.0)))  # analyze ~5 video frames per video-second
+            rois = [
+                TableROI(
+                    table_id=t.table_id,
+                    table_number=t.table_number,
+                    polygon=[(float(pt["x"]), float(pt["y"])) for pt in t.polygon],
+                )
+                for t in session.tables.values()
+                if len(t.polygon) >= 3
+            ]
+            table_polys = {r.table_id: r.polygon for r in rois}
 
-        frame_idx = 0
-        t_session_start = time.perf_counter()
+            table_tracker: Optional[TableTracker] = None
+            layout_engine: Optional[LayoutStateEngine] = None
+            if session.autonomous_layout:
+                seeds = []
+                for r in rois:
+                    xs = [p[0] for p in r.polygon]
+                    ys = [p[1] for p in r.polygon]
+                    if xs and ys:
+                        seeds.append(SeedTableSpec(physical_id=r.table_number, bbox_norm=(min(xs), min(ys), max(xs), max(ys)), capacity=4))
+                table_tracker = TableTracker(camera_id="vtest", seed_tables=seeds or None, min_confirm_frames=2)
+                layout_engine = LayoutStateEngine(
+                    camera_id="vtest",
+                    merge_confirm_seconds=max(1.5, min(3.5, session.occupy_confirm_seconds)),
+                    separate_confirm_seconds=max(1.5, min(3.5, session.vacate_confirm_seconds)),
+                    min_confirm_observations=2,
+                )
 
-        try:
+            video_fps = meta.fps if meta.fps > 1.0 else 25.0
+            sample_step = max(1, int(round(video_fps / 5.0)))  # analyze ~5 video frames per video-second
+
+            frame_idx = 0
+            t_session_start = time.perf_counter()
+
             while not session._stop_event.is_set():
                 ok, frame = cap.read()
                 if not ok or frame is None:
@@ -715,7 +771,9 @@ class VideoTestingService:
                                         "layout_state": lt.layout_state,
                                     }
                                 )
-                            session.tables = next_tables
+                            if logical_states:
+                                tracker.prune_tables(next_tables.keys())
+                                session.tables = next_tables
                             session.logical_tables = logical_payloads
                             session.join_confidence = join_conf
                             if session.table_latencies_ms:

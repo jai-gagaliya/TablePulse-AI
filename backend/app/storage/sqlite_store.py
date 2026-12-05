@@ -375,7 +375,7 @@ class SQLiteStorage(StorageBackend):
                 ),
             )
             conn.commit()
-            return self.get_default_restaurant()  # type: ignore[return-value]
+            return self.get_restaurant(data["id"])  # type: ignore[return-value]
 
     def update_restaurant(self, restaurant_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
         allowed = {

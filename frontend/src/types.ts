@@ -196,6 +196,7 @@ export interface TestVideoItem {
   frame_count: number;
   duration_seconds: number;
   uploaded_at: string;
+  is_shared?: boolean;
   regions: VideoTestRegion[];
 }
 

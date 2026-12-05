@@ -56,12 +56,14 @@ class FirestoreStorage(StorageBackend):
 
     def update_restaurant(self, restaurant_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
         ref = self._require_db().collection("restaurants").document(restaurant_id)
-        ref.update(updates)
-        return ref.get().to_dict()
+        if updates:
+            ref.update(updates)
+        return ref.get().to_dict()  # type: ignore[return-value]
 
     def create_user(self, data: Dict[str, Any]) -> Dict[str, Any]:
-        self._require_db().collection("users").document(data["id"]).set(data)
-        return data
+        payload = {**data, "email": str(data["email"]).lower()}
+        self._require_db().collection("users").document(payload["id"]).set(payload)
+        return payload
 
     def get_user_by_email(self, email: str) -> Optional[Dict[str, Any]]:
         docs = list(self._require_db().collection("users").where("email", "==", email.lower()).limit(1).stream())
@@ -93,12 +95,19 @@ class FirestoreStorage(StorageBackend):
 
     def update_camera(self, restaurant_id: str, camera_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         ref = self._require_db().collection("restaurants").document(restaurant_id).collection("cameras").document(camera_id)
-        ref.update(updates)
         doc = ref.get()
-        return doc.to_dict() if doc.exists else None
+        if not doc.exists:
+            return None
+        if updates:
+            ref.update(updates)
+            doc = ref.get()
+        return doc.to_dict()
 
     def delete_camera(self, restaurant_id: str, camera_id: str) -> bool:
-        self._require_db().collection("restaurants").document(restaurant_id).collection("cameras").document(camera_id).delete()
+        ref = self._require_db().collection("restaurants").document(restaurant_id).collection("cameras").document(camera_id)
+        if not ref.get().exists:
+            return False
+        ref.delete()
         return True
 
     def create_table(self, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -114,17 +123,25 @@ class FirestoreStorage(StorageBackend):
 
     def update_table(self, restaurant_id: str, table_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         ref = self._require_db().collection("restaurants").document(restaurant_id).collection("tables").document(table_id)
-        ref.update(updates)
         doc = ref.get()
-        return doc.to_dict() if doc.exists else None
+        if not doc.exists:
+            return None
+        if updates:
+            ref.update(updates)
+            doc = ref.get()
+        return doc.to_dict()
 
     def delete_table(self, restaurant_id: str, table_id: str) -> bool:
-        self._require_db().collection("restaurants").document(restaurant_id).collection("tables").document(table_id).delete()
+        ref = self._require_db().collection("restaurants").document(restaurant_id).collection("tables").document(table_id)
+        if not ref.get().exists:
+            return False
+        ref.delete()
         return True
 
     def open_occupancy_session(self, data: Dict[str, Any]) -> Dict[str, Any]:
-        self._require_db().collection("restaurants").document(data["restaurant_id"]).collection("occupancy_sessions").document(data["id"]).set(data)
-        return data
+        payload = {"ended_at": None, **data}
+        self._require_db().collection("restaurants").document(payload["restaurant_id"]).collection("occupancy_sessions").document(payload["id"]).set(payload)
+        return payload
 
     def close_active_occupancy_session(self, restaurant_id: str, table_id: str, ended_at: str, duration_seconds: int) -> Optional[Dict[str, Any]]:
         col = self._require_db().collection("restaurants").document(restaurant_id).collection("occupancy_sessions")

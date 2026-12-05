@@ -108,6 +108,12 @@ class TemporalOccupancyTracker:
         if any(self._states.get(fid) is not None and self._states[fid].occupied for fid in from_table_ids):
             self.seed_occupied(to_table_id, people_count, now_ts)
 
+    def prune_tables(self, active_table_ids: Sequence[str] | set[str]) -> None:
+        """Drop temporal states for retired logical/table IDs so reappearing IDs start clean."""
+        keep = set(active_table_ids)
+        for tid in [k for k in self._states if k not in keep]:
+            self._states.pop(tid, None)
+
     def evaluate(
         self,
         table_id: str,

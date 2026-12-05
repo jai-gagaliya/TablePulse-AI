@@ -35,8 +35,9 @@ def _solve_assignment(cost_matrix: np.ndarray, max_cost: float = 1e6) -> List[Tu
     if n_rows == 0 or n_cols == 0:
         return []
     dim = max(n_rows, n_cols)
+    safe_cost = np.nan_to_num(cost_matrix, nan=max_cost, posinf=max_cost, neginf=0.0)
     pad = np.full((dim, dim), max_cost, dtype=np.float64)
-    pad[:n_rows, :n_cols] = cost_matrix
+    pad[:n_rows, :n_cols] = safe_cost
 
     # Classic O(n^3) Jonker-Volgenant / Kuhn-Munkres potential reduction (1-indexed)
     u = np.zeros(dim + 1, dtype=np.float64)
@@ -411,6 +412,8 @@ class TableTracker:
             covered: List[PhysicalTableTrack] = []
             for tid in active_candidates:
                 tr = self._tracks[tid]
+                if tr.physical_id in matched_tracks:
+                    continue
                 in_det = _containment_ratio(tr.bbox_norm, det.bbox_norm)
                 near_det = _box_iou_norm(tr.bbox_norm, det.bbox_norm)
                 if (in_det >= 0.45 or near_det >= 0.22) and det.area_norm >= 1.50 * tr.area_norm:
@@ -480,6 +483,7 @@ class TableTracker:
 
         for tid in expired_ids:
             self._tracks.pop(tid, None)
+            self._used_seeds.discard(tid)
 
         # Pass 4: Candidate confirmation for unmatched detections (sorted left-to-right, top-to-bottom)
         unmatched_dets = sorted(

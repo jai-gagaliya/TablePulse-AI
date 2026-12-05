@@ -77,9 +77,14 @@ export function CameraManagementPage() {
   };
 
   const handleDelete = async (camId: string) => {
-    await api.deleteCamera(camId);
-    if (roiCam?.id === camId) setRoiCam(null);
-    await refreshAll();
+    setMessage(null);
+    try {
+      await api.deleteCamera(camId);
+      if (roiCam?.id === camId) setRoiCam(null);
+      await refreshAll();
+    } catch (err: unknown) {
+      setMessage({ kind: 'err', text: err instanceof Error ? err.message : 'Failed to delete camera' });
+    }
   };
 
   const loadSnapshotForEditor = async (cam: CameraInfo) => {
@@ -87,8 +92,10 @@ export function CameraManagementPage() {
     setSnapLoading(true);
     setMessage(null);
     const camTables = tables.filter((t) => t.camera_id === cam.id);
-    if (camTables.length > 0 && !selectedTableId) {
-      setSelectedTableId(camTables[0].id);
+    if (camTables.length > 0) {
+      if (!camTables.some((t) => t.id === selectedTableId)) {
+        setSelectedTableId(camTables[0].id);
+      }
     } else if (tables.length > 0 && !selectedTableId) {
       setSelectedTableId(tables[0].id);
     }
@@ -99,7 +106,10 @@ export function CameraManagementPage() {
         return url;
       });
     } catch (err: unknown) {
-      setSnapshotUrl(null);
+      setSnapshotUrl((old) => {
+        if (old) URL.revokeObjectURL(old);
+        return null;
+      });
       setMessage({ kind: 'err', text: err instanceof Error ? err.message : 'Could not capture frame' });
     } finally {
       setSnapLoading(false);
@@ -132,10 +142,14 @@ export function CameraManagementPage() {
       { x: Number(xMax.toFixed(4)), y: Number(yMax.toFixed(4)) },
       { x: Number(xMin.toFixed(4)), y: Number(yMax.toFixed(4)) },
     ];
-    await api.updateTable(selectedTableId, { camera_id: roiCam.id, occupancy_region: region });
-    setDraftRect(null);
-    await refreshAll();
-    setMessage({ kind: 'ok', text: 'Table occupancy region saved and synced to CV engine.' });
+    try {
+      await api.updateTable(selectedTableId, { camera_id: roiCam.id, occupancy_region: region });
+      setDraftRect(null);
+      await refreshAll();
+      setMessage({ kind: 'ok', text: 'Table occupancy region saved and synced to CV engine.' });
+    } catch (err: unknown) {
+      setMessage({ kind: 'err', text: err instanceof Error ? err.message : 'Unable to save occupancy region' });
+    }
   };
 
   const overlayPeople = roiCam ? cvOverlayBoxes[roiCam.id] || [] : [];

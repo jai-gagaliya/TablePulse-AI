@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from ..auth import verify_cv_ingest_token
 from ..models import CVBatchUpdateRequest, CVCameraHealthRequest, CVLayoutUpdateRequest, StatusSource
+from ..services.camera_security import validate_camera_stream_url
 
 router = APIRouter(prefix="/api/cv", tags=["CV Ingest"], dependencies=[Depends(verify_cv_ingest_token)])
 
@@ -33,7 +34,16 @@ async def get_cv_camera_config(camera_id: str, request: Request) -> Dict[str, An
         for t in store.list_tables(restaurant["id"])
         if t.get("camera_id") == camera_id and t.get("occupancy_region")
     ]
-    stream_url = request.app.state.vault.decrypt(cam["encrypted_stream_url"])
+    try:
+        stream_url = request.app.state.vault.decrypt(cam["encrypted_stream_url"])
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to decrypt configured camera stream credentials",
+        ) from exc
+    validate_camera_stream_url(
+        cam["source_type"], stream_url, app_env=request.app.state.settings.app_env
+    )
     return {
         "camera_id": cam["id"],
         "restaurant_id": restaurant["id"],

@@ -6,21 +6,30 @@ import { useApp } from '../context/AppContext';
 export function DemoControlBar() {
   const { overview, autoCycleRunning, refreshAll, refreshDemoStatus } = useApp();
   const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const isDemo = Boolean(overview?.demo_mode_active);
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
+    setErrorMsg(null);
     try {
       await fn();
       await refreshDemoStatus();
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Demo action failed');
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="rounded-xl border border-violet-200 bg-violet-50/60 p-4">
+    <div className="rounded-xl border border-violet-200 bg-violet-50/60 p-4 space-y-3">
+      {errorMsg && (
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+          {errorMsg}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-violet-100 text-violet-700">

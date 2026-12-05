@@ -109,7 +109,11 @@ def validate_camera_stream_url(source_type: str, stream_url: str, app_env: str =
                 )
             return cleaned
 
-    for ip_obj in ips:
+    for raw_ip in ips:
+        # Unwrap IPv4-mapped IPv6 (e.g., ::ffff:127.0.0.1 or ::ffff:169.254.169.254)
+        ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address = raw_ip
+        while isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+            ip_obj = ip_obj.ipv4_mapped
         if _is_forbidden_metadata_or_link_local(ip_obj):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

@@ -53,6 +53,14 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
   const resp = await fetch(path, { ...options, headers });
   if (!resp.ok) {
+    if (
+      resp.status === 401 &&
+      path !== '/api/auth/login' &&
+      path !== '/api/auth/setup' &&
+      path !== '/api/auth/bootstrap-status'
+    ) {
+      setStoredToken(null);
+    }
     let msg = `Request failed (${resp.status})`;
     try {
       const errBody = await resp.json();

@@ -103,10 +103,19 @@ async def update_reservation_status(
     if not res:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reservation not found")
 
-    if res.get("status") != ReservationStatus.UPCOMING.value:
+    current_res_status = res.get("status")
+    allowed_next = {
+        ReservationStatus.UPCOMING.value: {
+            ReservationStatus.SEATED,
+            ReservationStatus.CANCELLED,
+            ReservationStatus.COMPLETED,
+        },
+        ReservationStatus.SEATED.value: {ReservationStatus.COMPLETED},
+    }
+    if payload.status not in allowed_next.get(current_res_status, set()):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Reservation is already {res.get('status')}",
+            detail=f"Cannot transition reservation from {current_res_status} to {payload.status.value}",
         )
 
     target_table_id = payload.table_id or res.get("table_id")
@@ -138,15 +147,21 @@ async def update_reservation_status(
                 notes=f"Reserved party seated: {res['guest_name']}",
                 actor=f"{current_user.role.value}:{current_user.email}",
             )
-        elif payload.status == ReservationStatus.CANCELLED:
+        elif payload.status in {ReservationStatus.CANCELLED, ReservationStatus.COMPLETED} and current_res_status == ReservationStatus.UPCOMING.value:
+            other_upcoming = any(
+                r["id"] != reservation_id
+                and r.get("table_id") == target_table_id
+                and r.get("status") == ReservationStatus.UPCOMING.value
+                for r in store.list_reservations(current_user.restaurant_id)
+            )
             tbl = store.get_table(current_user.restaurant_id, target_table_id)
-            if tbl and tbl["status"] == TableStatus.RESERVED.value:
+            if tbl and tbl["status"] == TableStatus.RESERVED.value and not other_upcoming:
                 request.app.state.state_manager.transition_table_status(
                     restaurant_id=current_user.restaurant_id,
                     table_id=target_table_id,
                     new_status=TableStatus.AVAILABLE,
                     source=StatusSource.MANUAL,
-                    notes="Reservation cancelled",
+                    notes="Reservation cancelled" if payload.status == ReservationStatus.CANCELLED else "Reservation closed",
                     actor=f"{current_user.role.value}:{current_user.email}",
                 )
 

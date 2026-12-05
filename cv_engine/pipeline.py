@@ -41,6 +41,8 @@ class TableROI:
     table_id: str
     table_number: str
     polygon: List[Point]
+    initial_occupied: bool = False
+    initial_people_count: int = 0
 
 
 def parse_table_rois(raw_tables: Sequence[Dict[str, Any]]) -> List[TableROI]:
@@ -142,6 +144,7 @@ class CameraPipelineWorker:
             grace_period_seconds=config.grace_period_seconds,
             confirm_grace_seconds=config.confirm_grace_seconds,
         )
+        self._state_lock = threading.RLock()
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._latest_jpeg: Optional[bytes] = None
@@ -155,8 +158,9 @@ class CameraPipelineWorker:
         vacate_confirm_seconds: float,
         grace_period_seconds: float,
     ) -> None:
-        self.rois = rois
-        self.tracker.update_timings(occupy_confirm_seconds, vacate_confirm_seconds, grace_period_seconds)
+        with self._state_lock:
+            self.rois = rois
+            self.tracker.update_timings(occupy_confirm_seconds, vacate_confirm_seconds, grace_period_seconds)
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -287,6 +291,7 @@ class CameraPipelineWorker:
         while not self._stop_event.is_set():
             cap = open_camera_capture(self.stream_url, source_type=self.source_type)
             if not cap.isOpened():
+                cap.release()
                 self._push_health("DISCONNECTED", "Unable to open camera stream; retrying...")
                 reported_connected = False
                 self._stop_event.wait(3.0)
@@ -298,113 +303,136 @@ class CameraPipelineWorker:
 
             last_process_ts = 0.0
             last_layout_ts = 0.0
-            last_layout_signature: Tuple[Tuple[str, float, float, float, float], ...] = ()
-            while not self._stop_event.is_set():
-                now = time.monotonic()
+            last_layout_signature: Tuple[Tuple[str, float, float, float, float, str], ...] = ()
+            ended_nonloop_video = False
+            try:
+                while not self._stop_event.is_set():
+                    now = time.monotonic()
 
-                if self.source_type == "video_file":
-                    if last_process_ts > 0.0 and (now - last_process_ts) < frame_interval:
-                        time.sleep(min(0.02, frame_interval - (now - last_process_ts)))
-                        continue
-                    # Advance video file proportionally to real elapsed time so playback is not slowed down
-                    if last_process_ts > 0.0:
-                        frames_to_skip = min(60, max(0, int(round((now - last_process_ts) * video_fps)) - 1))
-                        for _ in range(frames_to_skip):
-                            if not cap.grab():
-                                break
-                    ok, frame = cap.read()
-                    if not ok or frame is None:
-                        if self.loop_video_file:
-                            cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-                            ok2, frame2 = cap.read()
-                            if ok2 and frame2 is not None:
-                                frame = frame2
+                    if self.source_type == "video_file":
+                        if last_process_ts > 0.0 and (now - last_process_ts) < frame_interval:
+                            time.sleep(min(0.02, frame_interval - (now - last_process_ts)))
+                            continue
+                        # Advance video file proportionally to real elapsed time so playback is not slowed down
+                        if last_process_ts > 0.0:
+                            frames_to_skip = min(60, max(0, int(round((now - last_process_ts) * video_fps)) - 1))
+                            for _ in range(frames_to_skip):
+                                if not cap.grab():
+                                    break
+                        ok, frame = cap.read()
+                        if not ok or frame is None:
+                            if self.loop_video_file:
+                                cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                                ok2, frame2 = cap.read()
+                                if ok2 and frame2 is not None:
+                                    frame = frame2
+                                else:
+                                    self._push_health("ERROR", "Video file ended or unreadable")
+                                    reported_connected = False
+                                    break
                             else:
-                                self._push_health("ERROR", "Video file ended or unreadable")
+                                self._push_health("DISCONNECTED", "Video file playback completed")
                                 reported_connected = False
+                                ended_nonloop_video = True
                                 break
-                        else:
-                            self._push_health("ERROR", "Video file ended")
+                    else:
+                        # Live RTSP/HTTP stream: continuously grab to drain decode buffer between inferences
+                        if not cap.grab():
+                            self._push_health("DISCONNECTED", "Camera stream interrupted")
                             reported_connected = False
                             break
-                else:
-                    # Live RTSP/HTTP stream: continuously grab to drain decode buffer between inferences
-                    if not cap.grab():
-                        self._push_health("DISCONNECTED", "Camera stream interrupted")
-                        reported_connected = False
-                        break
-                    if last_process_ts > 0.0 and (now - last_process_ts) < frame_interval:
-                        time.sleep(0.005)
-                        continue
-                    ok, frame = cap.retrieve()
-                    if not ok or frame is None:
-                        self._push_health("DISCONNECTED", "Failed to retrieve decoded frame")
-                        reported_connected = False
-                        break
+                        if last_process_ts > 0.0 and (now - last_process_ts) < frame_interval:
+                            time.sleep(0.005)
+                            continue
+                        ok, frame = cap.retrieve()
+                        if not ok or frame is None:
+                            self._push_health("DISCONNECTED", "Failed to retrieve decoded frame")
+                            reported_connected = False
+                            break
 
-                last_process_ts = time.monotonic()
+                    frame_ts = time.monotonic()
 
-                if not reported_connected:
-                    self._push_health("CONNECTED", None)
-                    reported_connected = True
+                    if not reported_connected:
+                        self._push_health("CONNECTED", None)
+                        reported_connected = True
 
-                h, w = frame.shape[:2]
-                people, evals = analyze_frame_against_rois(
-                    frame_bgr=frame,
-                    detector=self.detector,
-                    rois=self.rois,
-                    tracker=self.tracker,
-                    now_ts=last_process_ts,
-                    min_overlap_ratio=self.config.min_overlap_ratio,
-                    sensitivity=sensitivity,
-                    posture_filter=self.config.posture_filter_enabled,
-                )
-
-                # Autonomous physical table detection, tracking & dynamic floor-plan updates
-                if (
-                    self.config.autonomous_layout_enabled
-                    and self.table_detector is not None
-                    and self.layout_coordinator is not None
-                    and (last_process_ts - last_layout_ts) >= max(0.4, self.config.layout_scan_interval_seconds)
-                ):
-                    last_layout_ts = last_process_ts
-                    try:
-                        table_frame = self.table_detector.detect(frame, include_context=True)
-                        p_norm = [(p.x1, p.y1, p.x2, p.y2, p.confidence) for p in people]
-                        logical_tables, layout_events = self.layout_coordinator.process_camera_frame(
-                            self.camera_id,
-                            table_frame.tables,
-                            now_ts=last_process_ts,
-                            person_boxes_norm=p_norm,
+                    h, w = frame.shape[:2]
+                    with self._state_lock:
+                        people, evals = analyze_frame_against_rois(
+                            frame_bgr=frame,
+                            detector=self.detector,
+                            rois=list(self.rois),
+                            tracker=self.tracker,
+                            now_ts=frame_ts,
+                            min_overlap_ratio=self.config.min_overlap_ratio,
+                            sensitivity=sensitivity,
+                            posture_filter=self.config.posture_filter_enabled,
                         )
-                        sig = tuple(
-                            (
-                                lt.logical_id,
-                                round(lt.floor_x, 1),
-                                round(lt.floor_y, 1),
-                                round(lt.floor_w, 1),
-                                round(lt.floor_h, 1),
+
+                    # Autonomous physical table detection, tracking & dynamic floor-plan updates
+                    if (
+                        self.config.autonomous_layout_enabled
+                        and self.table_detector is not None
+                        and self.layout_coordinator is not None
+                        and (frame_ts - last_layout_ts) >= max(0.4, self.config.layout_scan_interval_seconds)
+                    ):
+                        last_layout_ts = frame_ts
+                        try:
+                            table_frame = self.table_detector.detect(frame, include_context=True)
+                            p_norm = [(p.x1, p.y1, p.x2, p.y2, p.confidence) for p in people]
+                            logical_tables, layout_events = self.layout_coordinator.process_camera_frame(
+                                self.camera_id,
+                                table_frame.tables,
+                                now_ts=frame_ts,
+                                person_boxes_norm=p_norm,
                             )
-                            for lt in logical_tables
-                        )
-                        if logical_tables and (layout_events or sig != last_layout_signature):
-                            last_layout_signature = sig
-                            attrs = {
-                                lt.logical_id: attribute_physical_occupancy(lt, people, sensitivity)
+                            attrs = (
+                                {
+                                    lt.logical_id: attribute_physical_occupancy(lt, people, sensitivity)
+                                    for lt in logical_tables
+                                }
+                                if logical_tables
+                                else {}
+                            )
+                            sig = tuple(
+                                (
+                                    lt.logical_id,
+                                    round(lt.floor_x, 1),
+                                    round(lt.floor_y, 1),
+                                    round(lt.floor_w, 1),
+                                    round(lt.floor_h, 1),
+                                    f"{lt.layout_state}:{'U' if attrs.get(lt.logical_id) and attrs[lt.logical_id].uncertain else 'C'}",
+                                )
                                 for lt in logical_tables
-                            }
-                            if self.on_layout:
-                                updated_rois = self.on_layout(self.camera_id, logical_tables, layout_events, attrs)
-                                if updated_rois:
-                                    self.rois = updated_rois
-                    except Exception as exc:
-                        logger.warning("Autonomous layout scan failed for %s: %s", self.camera_id, exc)
+                            )
+                            if logical_tables and (layout_events or sig != last_layout_signature):
+                                last_layout_signature = sig
+                                if self.on_layout:
+                                    updated_rois = self.on_layout(self.camera_id, logical_tables, layout_events, attrs)
+                                    if updated_rois:
+                                        with self._state_lock:
+                                            self.tracker.prune_tables({r.table_id for r in updated_rois})
+                                            for r in updated_rois:
+                                                if r.initial_occupied and r.initial_people_count > 0:
+                                                    self.tracker.seed_occupied(
+                                                        r.table_id, r.initial_people_count, frame_ts
+                                                    )
+                                            self.rois = updated_rois
+                        except Exception as exc:
+                            logger.warning("Autonomous layout scan failed for %s: %s", self.camera_id, exc)
 
-                self._last_person_boxes = people
-                self._encode_preview(frame, people)
-                self._push_batch(people, evals, (w, h))
-
-            cap.release()
+                    # Record completion timestamp after Frame-0 model warmup so Frame 1 doesn't skip past short videos
+                    last_process_ts = time.monotonic()
+                    self._last_person_boxes = people
+                    self._encode_preview(frame, people)
+                    self._push_batch(people, evals, (w, h))
+            except Exception as exc:
+                logger.exception("Unhandled error in CV worker for %s: %s", self.camera_id, exc)
+                self._push_health("ERROR", str(exc))
+            finally:
+                cap.release()
+            if ended_nonloop_video:
+                break
             if not self._stop_event.is_set():
                 self._stop_event.wait(2.0)
 

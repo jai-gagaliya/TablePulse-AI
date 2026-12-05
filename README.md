@@ -41,12 +41,14 @@ TablePulse AI investigates how combining person detection, instance-level tablet
 - **FastAPI Backend (`backend/app/`):**
   - REST API + authenticated `/ws/live` WebSocket hub (`WebSocketManager` & `StateManager`).
   - PBKDF2-SHA256 authentication, HS256 JWTs with `jti` revocation (`POST /api/auth/logout`), login brute-force rate limiting, and `admin` vs `receptionist` RBAC.
-  - Fernet-encrypted RTSP credentials (`CredentialVault`), URL masking, SSRF protections, and fail-closed production secret checks.
+  - Fernet-encrypted RTSP credentials (`CredentialVault`), URL masking, SSRF protections (including IPv4-mapped IPv6 validation), and fail-closed production secret checks.
+  - Waiting list wait-time prediction engine (`waitlist_svc.py`), reservation status management (`UPCOMING -> SEATED -> COMPLETED` / `CANCELLED`), and conflict-guarded table seating (`409 Conflict`).
+  - Integer-paise (`Decimal` `ROUND_HALF_UP`) POS billing & idempotent import (`/api/intelligence/pos/import`), GST calculation, multi-method payment ledger (`UPI`, `CARD`, `CASH`, `WALLET`), partial/full refunds, and post-settlement `NEEDS_CLEANING` table state transitions (`pos_ingestion_svc.py`).
+  - Customer intelligence (`customer_svc.py`, `intelligence_svc.py`) with normalized phone deduplication, DPDP-aligned opt-in consent capture/withdrawal/anonymization, configurable loyalty tiers (`New`, `Occasional`, `Regular`, `Frequent`), and reproducible seeded synthetic dataset simulation (`is_demo = 1`).
   - Encrypted SQLite WAL backup and recovery CLI (`scripts/backup_restore.py`).
-  - **Customer & Business Intelligence module** (`intelligence_router.py`, `customer_svc.py`, `pos_ingestion_svc.py`, `intelligence_svc.py`) with consent capture/withdrawal/anonymization, bill ledger, loyalty tiers, and reproducible seeded demo dataset generation.
-  - **Isolated Admin Video Testing Sandbox** (`video_testing_svc.py`) and **Isolated Demo Mode** (`demo_svc.py`).
+  - **Isolated Admin Video Testing Sandbox** (`video_testing_svc.py`, tenant-scoped ownership persisted across restarts) and **Isolated Demo Mode** (`demo_svc.py`, per-tenant auto-cycle isolation).
 - **React + TypeScript Dashboard (`frontend/src/`):**
-  - Responsive floor-plan map & card views, table detail drawer, visual ROI calibration editor, live annotated video testing sandbox, waiting list, reservations, analytics, and customer/business intelligence views.
+  - Responsive floor-plan map & card views, table detail drawer (with occupancy timer, waitlist quick-seat, and inline POS checkout), visual ROI calibration editor, live annotated video testing sandbox, waiting list, reservations, operational Recharts analytics, and 4-tab customer/business intelligence dashboards.
 
 ---
 
@@ -96,7 +98,10 @@ For deeper documentation, see:
 - [docs/synthetic-validation-report.md](docs/synthetic-validation-report.md) — 20-scenario deterministic synthetic CV evaluation (`SYNTH20`), concurrency scaling (`SCALE`), candid failure analysis, and full-stack Playwright UI verification.
 - [docs/phase5-error-analysis.md](docs/phase5-error-analysis.md) — Stage A root-cause error decomposition across table segmentation, person detection, temporal occupancy, and physical tracking.
 - [docs/phase5-improvement-report.md](docs/phase5-improvement-report.md) — Phase 5 CV engineering improvements, controlled 8-config ablation matrix, per-scenario regressions, and multi-camera performance trade-offs.
-- [docs/full-system-validation-report.md](docs/full-system-validation-report.md) — Phase 5 Extension full-system audit covering operations, integer-paise POS billing, customer consent & BI isolation, SQLite integrity, RBAC/security boundaries, bug fixes, and 4-viewport Playwright validation.
+- [docs/full-system-validation-report.md](docs/full-system-validation-report.md) — Phase 5 Extension full-system validation covering operations, integer-paise POS billing, customer consent & BI isolation, SQLite integrity, RBAC/security boundaries, bug fixes, and 4-viewport Playwright validation.
+- [docs/final-release-audit.md](docs/final-release-audit.md) — Complete Stage A technical release audit categorized by severity (Critical, High, Medium, Low) across backend, CV engine, frontend, configuration, and documentation.
+- [docs/final-demo-guide.md](docs/final-demo-guide.md) — Step-by-step repeatable end-to-end demonstration walkthrough using synthetic scenes and simulated datasets.
+- [docs/FINAL_RELEASE_CHECKLIST.md](docs/FINAL_RELEASE_CHECKLIST.md) — Final public GitHub release verification checklist and sign-off status.
 - [docs/experiments.md](docs/experiments.md) — Executed synthetic suites and planned empirical experiments.
 - [docs/evaluation-methodology.md](docs/evaluation-methodology.md) — Formal metrics (Precision/Recall/F1/IoU/AP, transition latency, IDF1, ID switches) and experimental validity safeguards.
 - [docs/dataset.md](docs/dataset.md) — Dataset licensing, splits, annotations, and reproducibility notes.
@@ -122,6 +127,9 @@ source .venv/bin/activate
 pip install --upgrade pip
 pip install -r backend/requirements.txt -r cv_engine/requirements.txt
 
+# Required once for running full-stack Playwright browser E2E tests
+.venv/bin/playwright install chromium
+
 cd frontend && npm install && cd ..
 ```
 
@@ -143,6 +151,9 @@ cd frontend && npm run dev
 
 *(Note: `data/tablepulse.db` is auto-created and initialized on first launch, presenting the initial Restaurant & Admin Setup screen when empty. Model weights such as `yolov8s.pt` and `yolov8s-seg.pt` are resolved from gitignored `data/models/` and downloaded automatically on first run if not already cached locally.)*
 
+### 4. Repeatable End-to-End Demo
+Follow [docs/final-demo-guide.md](docs/final-demo-guide.md) for a step-by-step walkthrough covering Demo Mode, seeded Business Intelligence generation, synthetic video detection, persistent table identity, autonomous joining/separation, waitlist seating conflicts (`409 Conflict`), and GST POS checkout without real CCTV or PII.
+
 ---
 
 ## Testing Instructions
@@ -152,7 +163,7 @@ Run the complete automated backend + computer vision suite (all tests covering C
 PYTHONPATH=. env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
   .venv/bin/pytest backend/tests/ cv_engine/tests/ -v
 ```
-Currently observed suite result: **67 passed** (`backend/tests/` and `cv_engine/tests/`, including synthetic dataset generation, schema validation, Phase 5 CV regression tests, Phase 5 Extension full-system & DB integrity tests, and 4-viewport Playwright full-stack UI verification).
+Currently observed suite result: **71 passed, 0 failed, 0 skipped** (`backend/tests/` and `cv_engine/tests/`, including synthetic dataset generation, schema validation, Phase 5 CV regression tests, Stage B release-audit security/layout/tracker fixes, and 4-viewport Playwright full-stack UI verification).
 
 Build and verify the frontend production bundle:
 ```bash
@@ -175,19 +186,49 @@ PYTHONPATH=. .venv/bin/python scripts/benchmarks/run_phase5_perf_comparison.py
 
 ---
 
+## Evaluation Summary (Synthetic vs. Real-World Boundary)
+
+All accuracy, segmentation, tracking, and layout metrics are measured strictly under controlled **`synthetic`** evaluation (`SYNTH20`: `20` parametric scenarios `S01`–`S20`, `780` frames, `seed = 100`) and exploratory **`unlabelled_real`** speed/RAM benchmarks (`Restoracio_en_Limo_CC_BY_SA_4.0.webm`). Ground-truth real-world dining-room accuracy (**`labelled_real`**) remains **`NOT EVALUATED`**:
+
+| Subsystem (Synthetic `SYNTH20`) | Phase 4 Baseline (`E0`) | Phase 5 Improved (`E5` YOLO-Only / `E6` Full) |
+| :--- | :---: | :---: |
+| **Person Detection (`yolov8s.pt`)** F1 | `92.48%` | **`96.13%`** (`97.09%` P / `95.19%` R) |
+| **Table Segmentation (`yolov8s-seg.pt`)** Recall / PolyR@50 | `46.63%` / `0.16%` | **`63.10% / 52.34%`** (`E5`), **`90.20% / 79.44%`** (`E6`) |
+| **Occupancy Estimation (`TemporalOccupancyTracker`)** F1 | `86.09%` | **`89.86%`** (`98.69%` P / `82.48%` R) |
+| **Physical Table Tracking (`TableTracker`)** IDF1 (`IDSw`) | `59.24%` (`2` switches) | `98.47%` (`1` sw) (`E5`), **`99.22%`** (`0` sw) (`E6`) |
+| **Autonomous Join / Separation Events** | `1/4` joins, `1/2` seps | **`3/4` joins, `1/2` seps** (`E6`) |
+
+See [docs/phase5-improvement-report.md](docs/phase5-improvement-report.md) and [docs/model-benchmarks.md](docs/model-benchmarks.md) for full latency/memory scaling across `1`/`2`/`4` concurrent streams and candid regression analysis.
+
+---
+
+## Recommended Portfolio Screenshots
+
+To showcase the live UI clearly in a portfolio or release notes (capture live frames following [docs/final-demo-guide.md](docs/final-demo-guide.md); no fabricated screenshots are committed here):
+1. **Operations Overview + Spatial Floor Plan (`OverviewPage` / `LiveFloorPlanPage`):** Live status badges (`AVAILABLE`, `OCCUPIED`, `NEEDS_CLEANING`, `RESERVED`), KPI strip, and `Demo Mode` controls.
+2. **External Video Testing Sandbox (`VideoTestingPage`):** Side-by-side original and annotated YOLOv8 person + tabletop polygon frame with live occupancy timeline and `TABLE_JOINED` / `TABLE_SEPARATED` events.
+3. **Table Detail Drawer Checkout (`TableDetailDrawer`):** Live duration timer, waiting-list quick seat, GST multi-item bill drawer, and returning customer opt-in consent.
+4. **Customer & Business Intelligence (`IntelligencePage`):** Revenue trends chart, returning customer inspection modal (`Customer Database`), loyalty visit buckets, and item/category analytics.
+
+---
+
 ## Privacy & Security Considerations
 
+*Engineering safeguards implemented in code (not independently audited or legally certified):*
+
 - **No Facial Recognition or Biometrics:** The CV pipeline filters YOLO strictly to COCO class `0` (`person`) bounding boxes (`YOLOPersonDetector.PERSON_CLASS_ID = 0`) and never runs identity/face recognition.
-- **No Continuous CCTV Recording:** Frames are decoded into memory for real-time inference; uploaded test clips exist only in the isolated admin Video Testing sandbox.
-- **Credential & Database Security:** Camera RTSP credentials are Fernet-encrypted at rest (`CredentialVault`), masked in API responses, protected against SSRF (`validate_camera_stream_url`), and stored in `0o600` SQLite files with encrypted online backups (`scripts/backup_restore.py`).
+- **No Continuous CCTV Recording:** Frames are decoded into volatile memory for real-time inference; uploaded test clips exist only in the isolated admin Video Testing sandbox (tenant-owned across restarts).
+- **Credential & Database Security:** Camera RTSP credentials are Fernet-encrypted at rest (`CredentialVault`), masked in API responses, protected against SSRF (including IPv4-mapped IPv6 and runtime stream validation), and stored in `0o600` SQLite files with encrypted online backups (`scripts/backup_restore.py`).
 - **Consent-Aware Customer Records:** Customer intelligence records support explicit consent capture, consent withdrawal, and PII anonymization without deleting aggregate ledger accounting.
 
 ---
 
 ## Current Limitations
 
-- **Unlabeled Real-World Benchmark Gap:** Autonomous layout logic (`Stage B–H`) and end-to-end join/separation pipelines have been verified on synthetic geometry sequences, controlled video clips, and an exploratory CC-BY-SA restaurant clip, rather than a large multi-restaurant annotated ground-truth CCTV benchmark.
+- **Unlabeled Real-World Benchmark Gap:** Annotated real-world dining-room CCTV accuracy (`labelled_real`) has **not been evaluated**. Autonomous layout logic (`Stage B–H`) and end-to-end join/separation pipelines have been verified strictly on deterministic synthetic geometry sequences (`SYNTH20`) and controlled video clips, with speed/RAM profiling only on an unlabelled CC-BY-SA restaurant clip.
+- **Unified Multi-Camera Fusion Not Yet Live-Calibrated:** While `MultiCameraLayoutCoordinator.get_unified_layout()` and spatial transforms exist and pass unit tests (`cv_engine/tests/test_stage_e_multi_cam_layout.py`), unified multi-camera layout fusion across overlapping views is **not yet integrated into live multi-camera CV calibration** inside `CVRunnerService`.
 - **2D Normalized Geometry Without Mandatory Homography:** By default, proximity and table area estimation operate in normalized image coordinates `[0..1]`; severe perspective foreshortening across wide-angle lenses degrades metric distance accuracy unless `CameraFloorTransform` / calibrated homography is supplied.
+- **Not Commercially Deployed or Independently Certified:** This repository is a research and engineering portfolio platform, not a commercially deployed or independently audited/certified system.
 - **Single-Worker Process State:** `LoginRateLimiter` and `VideoTestingService` store active session/limiter state in memory; multi-worker deployment requires externalizing state (e.g., Redis).
 - **Python Runtime Constraint on Older macOS Hosts:** Python 3.9 is EOL; security-patched 2026 releases of several Python dependencies require Python `>= 3.10` / `>= 3.11` (see [docs/PILOT_SECURITY_RUNBOOK.md](docs/PILOT_SECURITY_RUNBOOK.md)).
 - **Browser Token Transport:** The frontend prototype stores JWTs in `localStorage` and authenticates WebSockets via query parameter rather than `HttpOnly; Secure; SameSite=Strict` cookies.
