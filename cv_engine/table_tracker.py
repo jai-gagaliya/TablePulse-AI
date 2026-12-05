@@ -158,6 +158,8 @@ class TableTracker:
         max_match_distance: float = 0.24,
         movement_threshold_norm: float = 0.045,
         enable_unseeded_discovery: bool = True,
+        damp_occluded_velocity: bool = True,
+        materialize_occluded_seeds: bool = True,
     ) -> None:
         self.camera_id = camera_id
         self.min_confirm_frames = max(1, min_confirm_frames)
@@ -167,6 +169,8 @@ class TableTracker:
         self.max_match_distance = max_match_distance
         self.movement_threshold_norm = movement_threshold_norm
         self.enable_unseeded_discovery = enable_unseeded_discovery
+        self.damp_occluded_velocity = damp_occluded_velocity
+        self.materialize_occluded_seeds = materialize_occluded_seeds
 
         self._tracks: Dict[str, PhysicalTableTrack] = {}
         self._candidates: List[Dict[str, object]] = []
@@ -228,9 +232,11 @@ class TableTracker:
         det: TableDetection,
         dt: float,
     ) -> float:
-        # Predicted centroid from smoothed velocity (clamped to sane step)
-        pred_cx = max(0.0, min(1.0, track.centroid_norm[0] + track.velocity_xy[0] * min(dt, 1.5)))
-        pred_cy = max(0.0, min(1.0, track.centroid_norm[1] + track.velocity_xy[1] * min(dt, 1.5)))
+        # Predicted centroid from smoothed velocity (damped & tightly clamped when damp_occluded_velocity enabled)
+        max_step_dt = (0.25 if track.lost_frames > 0 else 0.40) if self.damp_occluded_velocity else 1.5
+        proj_dt = min(dt, max_step_dt)
+        pred_cx = max(0.0, min(1.0, track.centroid_norm[0] + track.velocity_xy[0] * proj_dt))
+        pred_cy = max(0.0, min(1.0, track.centroid_norm[1] + track.velocity_xy[1] * proj_dt))
         dist = math.hypot(det.centroid_norm[0] - pred_cx, det.centroid_norm[1] - pred_cy)
         iou = _box_iou_norm(track.bbox_norm, det.bbox_norm)
 
@@ -361,18 +367,25 @@ class TableTracker:
             )
         return out
 
-    def _person_occludes_track(
-        self,
-        track: PhysicalTableTrack,
+    @staticmethod
+    def _bbox_overlaps_person(
+        bbox_norm: Tuple[float, float, float, float],
         person_boxes_norm: Sequence[Tuple[float, float, float, float, float]],
     ) -> bool:
-        tx1, ty1, tx2, ty2 = track.bbox_norm
+        tx1, ty1, tx2, ty2 = bbox_norm
         for px1, py1, px2, py2, _ in person_boxes_norm:
             if _box_iou_norm((tx1, ty1, tx2, ty2), (px1, py1, px2, py2)) >= 0.08 or _containment_ratio(
                 (tx1, ty1, tx2, ty2), (px1, py1, px2, py2)
             ) >= 0.25:
                 return True
         return False
+
+    def _person_occludes_track(
+        self,
+        track: PhysicalTableTrack,
+        person_boxes_norm: Sequence[Tuple[float, float, float, float, float]],
+    ) -> bool:
+        return self._bbox_overlaps_person(track.bbox_norm, person_boxes_norm)
 
     def update(
         self,
@@ -445,7 +458,7 @@ class TableTracker:
                 matched_tracks.add(tid)
                 matched_dets.add(d_idx)
 
-        # Pass 3: Unmatched tracks -> mark OCCLUDED or LOST
+        # Pass 3: Unmatched tracks -> mark OCCLUDED or LOST (damp stale velocity cleanly)
         expired_ids: List[str] = []
         for tid in track_ids:
             if tid in matched_tracks:
@@ -453,6 +466,9 @@ class TableTracker:
             tr = self._tracks[tid]
             tr.lost_frames += 1
             tr.composite_group_hint = ()
+            if self.damp_occluded_velocity:
+                vx, vy = tr.velocity_xy[0] * 0.40, tr.velocity_xy[1] * 0.40
+                tr.velocity_xy = (0.0, 0.0) if math.hypot(vx, vy) < 1e-3 else (vx, vy)
             missing_sec = now_ts - tr.last_seen_ts
             occluded = self._person_occludes_track(tr, person_boxes_norm)
             if occluded or missing_sec <= self.occlusion_grace_seconds:
@@ -542,6 +558,38 @@ class TableTracker:
             if ci not in used_cand_indices and (now_ts - float(cand["last_ts"])) <= 1.5:  # type: ignore[arg-type]
                 next_candidates.append(cand)
         self._candidates = next_candidates
+
+        # Optional Pass 5: Materialize configured SeedTableSpec priors when seated guests already
+        # occlude the tabletop on startup / early frames (prevents IDF1=0.0 on occupied-at-t0 seeds).
+        if self.materialize_occluded_seeds and self._seed_specs:
+            for seed in self._seed_specs:
+                if seed.physical_id in self._tracks or seed.physical_id in self._used_seeds:
+                    continue
+                if any(_box_iou_norm(seed.bbox_norm, t.bbox_norm) >= 0.20 for t in self._tracks.values()):
+                    continue
+                if self._bbox_overlaps_person(seed.bbox_norm, person_boxes_norm):
+                    sx1, sy1, sx2, sy2 = seed.bbox_norm
+                    sw, sh = max(1e-4, sx2 - sx1), max(1e-4, sy2 - sy1)
+                    self._used_seeds.add(seed.physical_id)
+                    self._tracks[seed.physical_id] = PhysicalTableTrack(
+                        physical_id=seed.physical_id,
+                        camera_id=self.camera_id,
+                        bbox_norm=seed.bbox_norm,
+                        polygon_norm=[(sx1, sy1), (sx2, sy1), (sx2, sy2), (sx1, sy2)],
+                        centroid_norm=(0.5 * (sx1 + sx2), 0.5 * (sy1 + sy2)),
+                        width_norm=max(sw, sh),
+                        height_norm=min(sw, sh),
+                        area_norm=sw * sh,
+                        orientation_deg=0.0,
+                        confidence=0.35,
+                        first_seen_ts=now_ts,
+                        last_seen_ts=now_ts,
+                        seen_frames=1,
+                        lost_frames=0,
+                        state="OCCLUDED",
+                        estimated_seats=seed.capacity,
+                        source_table_id=seed.source_table_id,
+                    )
 
         return self.get_visible_tracks()
 

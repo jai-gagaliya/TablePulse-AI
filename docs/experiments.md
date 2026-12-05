@@ -16,6 +16,8 @@ See [Evaluation Methodology](evaluation-methodology.md) and [Dataset Specificati
 | `SYNTH20_20261205T085208Z_efd65c` | 20-Scenario End-to-End Synthetic CV Suite | `S01`–`S20` (`synthetic`, `780` frames total) | Same arm64 CPU host (`yolov8s.pt` + `yolov8s-seg.pt`) | Person F1 `0.9248`, Occ F1 `0.8609`, Table Seg Recall `0.4663`, IDF1 `0.5924` (see [synthetic-validation-report.md](synthetic-validation-report.md)) |
 | `SCALE_20261205T085422Z_fd68ca` | Resolution/Complexity & `1`/`2`/`4`-Stream Concurrency | Synthetic `S01`/`S03`/`S18`/`S19` (`synthetic`) | Same arm64 CPU host (`yolov8n.pt`, `yolov8s.pt`) | `4` streams hit `8.56 FPS/cam` (`yolov8n`) and `4.20 FPS/cam` (`yolov8s`) |
 | `DET_20261205T085536Z/40Z/47Z` | Crowded Multi-Model Accuracy Comparison | `S18_crowded_restaurant` (`synthetic`, `324` GT patrons) | Same arm64 CPU host | F1: `0.8473` (`n`), `0.9682` (`s`), `0.9499` (`m`) |
+| `PHASE5_ABL_20261205T102441Z_251d55` | 8-Config Controlled Ablation (`E0`–`E6`) | `S01`–`S20` (`synthetic`, `780` frames total) | Same arm64 CPU host | `E6` raised Person F1 `0.9248->0.9613`, Table Rec `0.4663->0.9020`, PolyR `0.0016->0.7944`, Occ F1 `0.8609->0.8986`, IDF1 `0.5924->0.9922` (`0` IDSw; see [phase5-improvement-report.md](phase5-improvement-report.md)) |
+| `PHASE5_PERF_20261205T103020Z_6dc99f` | Baseline vs Improved Dual-Model Thread Scaling | `S03` (`synthetic`, `1`/`2`/`4` streams) | Same arm64 CPU host | `E5` adds `~0 ms`; throttled `E6` hits `11.46` / `6.28` / `3.10` FPS/cam |
 
 ---
 

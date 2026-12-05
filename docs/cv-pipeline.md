@@ -6,7 +6,9 @@ Related documentation:
 - [System Architecture](architecture.md)
 - [Autonomous Table-Layout Intelligence](table-layout-intelligence.md)
 - [Model Benchmarks & Evaluation Status](model-benchmarks.md)
-- [Synthetic Dataset & E2E Validation Report](synthetic-validation-report.md)
+- [Phase 4 Synthetic Validation Report](synthetic-validation-report.md)
+- [Phase 5 Error Analysis](phase5-error-analysis.md)
+- [Phase 5 Improvement & Ablation Report](phase5-improvement-report.md)
 - [Experiments](experiments.md)
 - [Dataset Specification](dataset.md)
 - [Evaluation Methodology](evaluation-methodology.md)
@@ -259,7 +261,7 @@ TablePulse AI configures four pretrained Ultralytics weights inside `data/models
 - **Multi-Camera Calibration Dependency:** Overlapping cameras require manual `CameraFloorTransform` (`shared_coverage_group`, offsets, scales) configuration before cross-camera deduplication activates.
 
 ### 2. Validation Gaps
-- **Synthetic Validation Empirical Findings:** Extending stress tests to the 20-scenario `SyntheticRestaurantGenerator` suite ([Synthetic Validation Report](synthetic-validation-report.md)) confirmed strong overall person detection (`0.9248` F1) and temporal occupancy precision (`0.9859` precision, `0.8609` F1), while quantifying zero-shot COCO tabletop occlusion failures (`0.4663` mean table recall when seated patrons cover upper tabletops in `S07`/`S08`/`S13`/`S14`) and heavy obstacle drops (`S09`).
+- **Synthetic Validation & Phase 5 Empirical Improvements:** Phase 4 error analysis ([Phase 5 Error Analysis](phase5-error-analysis.md)) identified zero-shot COCO tabletop occlusion losses (`46.63%` baseline recall), concave `approxPolyDP` bowtie polygons, duplicate nested YOLO person detections, and stale velocity extrapolation causing ID swaps (`S15`). Phase 5 ([Phase 5 Improvement Report](phase5-improvement-report.md)) added containment/NMS person deduplication (`YOLOPersonDetector`: `96.13%` F1), convex-hull + sliver-completion polygons + chair-corroborated low-conf detection (`TableDetector`: `63.10%` YOLO-only / `90.20%` with contour supplement, `79.44%` Poly Recall@0.50), occluded velocity damping + person-occluded seed materialization (`TableTracker`: `99.22%` IDF1, `0` ID switches), and optional seated high-confidence fast confirmation (`TemporalOccupancyTracker`: `89.86%` F1).
 - **Pending Real-World Multi-Venue Validation:** Continuous multi-hour multi-camera NVR footage and human-annotated `labelled_real` dining-room benchmarks remain pending collection.
 
 ### 3. Future Research Opportunities

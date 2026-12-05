@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Dict
+from typing import Dict, Optional, Sequence
 
 
 class ConfirmationPhase(str, Enum):
@@ -52,6 +52,8 @@ class TemporalOccupancyTracker:
         vacate_confirm_seconds: float = 12.0,
         grace_period_seconds: float = 6.0,
         confirm_grace_seconds: float | None = None,
+        seated_fast_confirm_seconds: Optional[float] = None,
+        seated_fast_confirm_min_conf: float = 0.65,
     ) -> None:
         self.occupy_confirm_seconds = occupy_confirm_seconds
         self.vacate_confirm_seconds = vacate_confirm_seconds
@@ -59,6 +61,8 @@ class TemporalOccupancyTracker:
         self.confirm_grace_seconds = (
             confirm_grace_seconds if confirm_grace_seconds is not None else grace_period_seconds
         )
+        self.seated_fast_confirm_seconds = seated_fast_confirm_seconds
+        self.seated_fast_confirm_min_conf = seated_fast_confirm_min_conf
         self._states: Dict[str, TableTemporalState] = {}
 
     def update_timings(
@@ -91,6 +95,19 @@ class TemporalOccupancyTracker:
             st.candidate_since = None
             st.last_seen_empty_ts = None
 
+    def inherit_occupancy(
+        self,
+        from_table_ids: Sequence[str],
+        to_table_id: str,
+        people_count: int,
+        now_ts: float,
+    ) -> None:
+        """Transfer confirmed occupancy state across logical join/separation transitions."""
+        if people_count <= 0:
+            return
+        if any(self._states.get(fid) is not None and self._states[fid].occupied for fid in from_table_ids):
+            self.seed_occupied(to_table_id, people_count, now_ts)
+
     def evaluate(
         self,
         table_id: str,
@@ -121,14 +138,20 @@ class TemporalOccupancyTracker:
                 state.last_seen_occupied_ts = now_ts
                 cand_start = state.candidate_since if state.candidate_since is not None else now_ts
                 elapsed = now_ts - cand_start
-                if elapsed >= self.occupy_confirm_seconds:
+                req_confirm = self.occupy_confirm_seconds
+                if (
+                    self.seated_fast_confirm_seconds is not None
+                    and avg_confidence >= self.seated_fast_confirm_min_conf
+                ):
+                    req_confirm = min(req_confirm, self.seated_fast_confirm_seconds)
+                if elapsed >= req_confirm:
                     state.phase = ConfirmationPhase.OCCUPIED
                     state.occupied = True
                     state.people_count = raw_people_count
                     state.candidate_since = None
                     reason = f"occupancy confirmed after {elapsed:.1f}s"
                 else:
-                    reason = f"confirming occupancy ({elapsed:.1f}/{self.occupy_confirm_seconds:.1f}s)"
+                    reason = f"confirming occupancy ({elapsed:.1f}/{req_confirm:.1f}s)"
             else:
                 # Allow brief occlusion / detection drop within configured confirmation grace window
                 last_seen = state.last_seen_occupied_ts if state.last_seen_occupied_ts is not None else now_ts

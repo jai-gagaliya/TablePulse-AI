@@ -55,6 +55,17 @@ While human-annotated **real-world** footage remains `NOT EVALUATED`, identical 
 | `yolov8s.pt` | **`0.9682`** (`1.0000 / 0.9383`) | `0.9383` | `0.4542` | `16.82` | `7.91` | `4.20` |
 | `yolov8m.pt` | `0.9499` (`0.9096 / 0.9938`) | **`0.9928`** | **`0.7428`** | — | — | — |
 
+### Phase 5 Dual-Model Throughput Trade-Off (`PHASE5_PERF_20261205T103020Z_6dc99f`, `yolov8s + yolov8s-seg`)
+
+End-to-end dual-model pipeline (Person + Table + Tracker + Layout + Geometry + FSM) across `1`, `2`, and `4` concurrent streams (`1280x720`, arm64 CPU; see [Phase 5 Improvement Report](phase5-improvement-report.md)):
+
+| Profile | 1-Cam FPS (`Mean / P95 ms`) | 2-Cam Per-Stream FPS | 4-Cam Per-Stream FPS | Peak RSS (MB, 1/2/4) | Meets >=4 FPS? |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `E0_Baseline_Dual` (stride 1) | `7.25` (`137.8 / 147.4 ms`) | `4.17` | `2.19` | `587.7 / 715.8 / 666.8` | 1–2 cams |
+| `E5_YOLOOnly_Dual` (default, str 1) | `7.44` (`134.3 / 137.8 ms`) | `4.02` | `1.95` | `665.5 / 750.6 / 634.0` | 1–2 cams |
+| `E6_FullContour_Dual` (stride 1) | `6.49` (`154.0 / 166.4 ms`) | `3.83` | `1.85` | `501.0 / 601.3 / 596.9` | 1 cam |
+| `E6_ThrottledScan_Str4` | **`11.46`** (`87.2 / 160.1 ms`) | **`6.28`** | `3.10` | `558.1 / 664.2 / 750.0` | 1–2 cams |
+
 ---
 
 ## 5. Labelled Real-World Accuracy Comparison (`NOT EVALUATED`)

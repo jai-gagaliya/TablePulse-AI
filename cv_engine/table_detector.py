@@ -217,6 +217,11 @@ class TableDetector:
         imgsz: int = 640,
         device: Optional[str] = None,
         enable_contour_supplement: bool = False,
+        convex_mask_hull: bool = True,
+        sliver_box_completion: bool = True,
+        chair_corroborated_low_conf: bool = True,
+        low_conf_floor: float = 0.08,
+        additive_contour_supplement: bool = False,
     ) -> None:
         self.model_path = resolve_model_path(model_path)
         self.model_name = Path(model_path).name
@@ -224,6 +229,11 @@ class TableDetector:
         self.imgsz = imgsz
         self.device = device
         self.enable_contour_supplement = enable_contour_supplement
+        self.convex_mask_hull = convex_mask_hull
+        self.sliver_box_completion = sliver_box_completion
+        self.chair_corroborated_low_conf = chair_corroborated_low_conf
+        self.low_conf_floor = max(0.03, min(confidence_threshold, low_conf_floor))
+        self.additive_contour_supplement = additive_contour_supplement
         self._model = None
         self._load_lock = threading.Lock()
         self._predict_lock = threading.Lock()
@@ -255,12 +265,13 @@ class TableDetector:
             else [COCO_DINING_TABLE_CLASS_ID]
         )
 
+        query_conf = self.low_conf_floor if self.chair_corroborated_low_conf else self.confidence_threshold
         t0 = time.perf_counter()
         with self._predict_lock:
             results = self._model.predict(
                 source=frame_bgr,
                 classes=classes,
-                conf=self.confidence_threshold,
+                conf=query_conf,
                 imgsz=self.imgsz,
                 device=self.device,
                 verbose=False,
@@ -291,11 +302,14 @@ class TableDetector:
                         continue
                     conf_f = float(conf_val)
 
+                    # Keep chairs & people at primary structural confidences so low_conf_floor doesn't flood context
                     if cls_id == COCO_CHAIR_CLASS_ID:
-                        chairs_norm.append((x1n, y1n, x2n, y2n, conf_f))
+                        if conf_f >= min(0.18, self.confidence_threshold):
+                            chairs_norm.append((x1n, y1n, x2n, y2n, conf_f))
                         continue
                     if cls_id == COCO_PERSON_CLASS_ID:
-                        people_norm.append((x1n, y1n, x2n, y2n, conf_f))
+                        if conf_f >= 0.35:
+                            people_norm.append((x1n, y1n, x2n, y2n, conf_f))
                         continue
                     if cls_id != COCO_DINING_TABLE_CLASS_ID:
                         continue
@@ -309,14 +323,20 @@ class TableDetector:
                     source = "yolo_box"
                     if mask_polys is not None and idx < len(mask_polys) and len(mask_polys[idx]) >= 3:
                         raw_poly = np.asarray(mask_polys[idx], dtype=np.float32)
-                        # Simplify polygon cleanly while preserving shape
                         scaled_poly = (raw_poly * 1000.0).astype(np.float32)
+                        if self.convex_mask_hull:
+                            scaled_poly = cv2.convexHull(scaled_poly).reshape(-1, 2)
                         peri = cv2.arcLength(scaled_poly, True)
                         approx = cv2.approxPolyDP(scaled_poly, max(4.0, 0.025 * peri), True)
                         pts = (approx.reshape(-1, 2) / 1000.0).clip(0.0, 1.0)
                         if len(pts) >= 3:
                             poly_norm = [(float(px), float(py)) for px, py in pts]
                             source = "yolo_seg"
+
+                    if self.sliver_box_completion:
+                        hull_area = _polygon_area_norm(poly_norm) if len(poly_norm) >= 3 else 0.0
+                        if hull_area < 0.45 * area_box:
+                            poly_norm = _rect_to_poly_norm((x1n, y1n, x2n, y2n))
 
                     if len(poly_norm) < 3:
                         poly_norm = _rect_to_poly_norm((x1n, y1n, x2n, y2n))
@@ -339,6 +359,38 @@ class TableDetector:
                             source=source,
                         )
                     )
+
+        # Filter low-confidence table candidates unless corroborated by structural context
+        # AND non-fragmenting relative to higher-confidence YOLO detections
+        if self.chair_corroborated_low_conf:
+            high_conf_tables = [t for t in tables_raw if t.confidence >= self.confidence_threshold]
+            corroborated: List[TableDetection] = list(high_conf_tables)
+            for tbl in tables_raw:
+                if tbl.confidence >= self.confidence_threshold:
+                    continue
+                # Suppress low-conf edge slivers overlapping a stronger table detection (prevents phantom T3 splits)
+                if any(
+                    _box_iou_norm(tbl.bbox_norm, hc.bbox_norm) >= 0.05
+                    or _containment_ratio(tbl.bbox_norm, hc.bbox_norm) >= 0.15
+                    for hc in high_conf_tables
+                ):
+                    continue
+                tx1, ty1, tx2, ty2 = tbl.bbox_norm
+                pad_x = max(0.04, 0.25 * (tx2 - tx1))
+                pad_y = max(0.04, 0.25 * (ty2 - ty1))
+                nearby_ch = sum(
+                    1
+                    for cx1, cy1, cx2, cy2, _ in chairs_norm
+                    if (tx1 - pad_x) <= 0.5 * (cx1 + cx2) <= (tx2 + pad_x)
+                    and (ty1 - pad_y) <= 0.5 * (cy1 + cy2) <= (ty2 + pad_y)
+                )
+                person_occ = any(
+                    _box_iou_norm(tbl.bbox_norm, (px1, py1, px2, py2)) >= 0.12
+                    for px1, py1, px2, py2, _ in people_norm
+                )
+                if nearby_ch >= 2 or (person_occ and nearby_ch >= 1):
+                    corroborated.append(tbl)
+            tables_raw = corroborated
 
         deduped = deduplicate_table_detections(tables_raw)
 
@@ -370,7 +422,28 @@ class TableDetector:
                 )
             )
 
-        if self.enable_contour_supplement and not enriched:
+        if self.additive_contour_supplement:
+            cnt_cands = detect_tabletop_contours_fallback(frame_bgr)
+            for cand in cnt_cands:
+                # Skip contours overlapping OR swallowing an existing YOLO table (prevents multi-table edge bridging)
+                if any(
+                    _box_iou_norm(cand.bbox_norm, e.bbox_norm) >= 0.25
+                    or _containment_ratio(cand.bbox_norm, e.bbox_norm) >= 0.65
+                    or _containment_ratio(e.bbox_norm, cand.bbox_norm) >= 0.45
+                    for e in enriched
+                ):
+                    continue
+                if any(_box_iou_norm(cand.bbox_norm, (px1, py1, px2, py2)) >= 0.55 for px1, py1, px2, py2, _ in people_norm):
+                    continue
+                # Suppress large contours bridged across aisles by a tall standing passerby/waiter
+                if cand.area_norm >= 0.06 and any(
+                    ((py2 - py1) / max(1e-6, px2 - px1)) >= 1.95
+                    and _containment_ratio((px1, py1, px2, py2), cand.bbox_norm) >= 0.55
+                    for px1, py1, px2, py2, _ in people_norm
+                ):
+                    continue
+                enriched.append(cand)
+        elif self.enable_contour_supplement and not enriched:
             enriched = detect_tabletop_contours_fallback(frame_bgr)
 
         return TableFrameDetections(

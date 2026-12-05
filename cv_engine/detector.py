@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -23,6 +23,51 @@ def resolve_model_path(model_path: str) -> str:
     return model_path
 
 
+def _box_iou_p(a: PersonBox, b: PersonBox) -> float:
+    ix1 = max(a.x1, b.x1)
+    iy1 = max(a.y1, b.y1)
+    ix2 = min(a.x2, b.x2)
+    iy2 = min(a.y2, b.y2)
+    inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+    if inter <= 0.0:
+        return 0.0
+    union = max(1e-9, a.area + b.area - inter)
+    return inter / union
+
+
+def _box_containment_p(inner: PersonBox, outer: PersonBox) -> float:
+    ix1 = max(inner.x1, outer.x1)
+    iy1 = max(inner.y1, outer.y1)
+    ix2 = min(inner.x2, outer.x2)
+    iy2 = min(inner.y2, outer.y2)
+    inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+    return inter / max(1e-9, inner.area)
+
+
+def deduplicate_person_boxes(
+    boxes: Sequence[PersonBox],
+    iou_threshold: float = 0.55,
+    containment_threshold: float = 0.80,
+) -> List[PersonBox]:
+    """Suppress duplicate or nested lower-confidence person detections covering the same individual."""
+    ordered = sorted(boxes, key=lambda b: b.confidence, reverse=True)
+    kept: List[PersonBox] = []
+    for cand in ordered:
+        dup = False
+        for existing in kept:
+            if _box_iou_p(cand, existing) >= iou_threshold:
+                dup = True
+                break
+            if _box_containment_p(cand, existing) >= containment_threshold or (
+                _box_containment_p(existing, cand) >= 0.88 and cand.confidence < existing.confidence
+            ):
+                dup = True
+                break
+        if not dup:
+            kept.append(cand)
+    return kept
+
+
 class YOLOPersonDetector:
     """Runs YOLO object detection to locate people (class 0) in a dining-room frame."""
 
@@ -33,10 +78,16 @@ class YOLOPersonDetector:
         model_path: str = "yolov8n.pt",
         confidence_threshold: float = 0.40,
         device: Optional[str] = None,
+        nms_iou: float = 0.50,
+        dedup_containment: Optional[float] = 0.78,
+        dedup_iou: Optional[float] = 0.50,
     ) -> None:
         self.model_path = model_path
         self.confidence_threshold = confidence_threshold
         self.device = device
+        self.nms_iou = nms_iou
+        self.dedup_containment = dedup_containment
+        self.dedup_iou = dedup_iou
         self._model = None
         self._load_lock = threading.Lock()
         self._predict_lock = threading.Lock()
@@ -69,6 +120,7 @@ class YOLOPersonDetector:
             "source": frame_bgr,
             "classes": [self.PERSON_CLASS_ID],
             "conf": self.confidence_threshold,
+            "iou": self.nms_iou,
             "verbose": False,
         }
         if self.device:
@@ -96,5 +148,11 @@ class YOLOPersonDetector:
                     y2=max(0.0, min(1.0, float(y2) / h)),
                     confidence=float(conf),
                 )
+            )
+        if self.dedup_containment is not None or self.dedup_iou is not None:
+            boxes_out = deduplicate_person_boxes(
+                boxes_out,
+                iou_threshold=self.dedup_iou if self.dedup_iou is not None else 0.55,
+                containment_threshold=self.dedup_containment if self.dedup_containment is not None else 0.80,
             )
         return boxes_out
