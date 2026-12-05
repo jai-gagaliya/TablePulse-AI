@@ -92,8 +92,9 @@ For deeper documentation, see:
 - [docs/architecture.md](docs/architecture.md) — 6-layer system architecture diagram, backend/frontend communication, persistence, and security boundaries.
 - [docs/table-layout-intelligence.md](docs/table-layout-intelligence.md) — Autonomous table tracking, joining (`T1+T2`), separation, anti-false-merge rules, and occupancy preservation diagram.
 - [docs/cv-pipeline.md](docs/cv-pipeline.md) — Detailed walkthrough of the computer vision pipeline and module APIs.
-- [docs/model-benchmarks.md](docs/model-benchmarks.md) — Benchmark structure distinguishing synthetic checks from unlabelled/planned real-world evaluations.
-- [docs/experiments.md](docs/experiments.md) — Autonomous layout experiments and protocol definitions.
+- [docs/model-benchmarks.md](docs/model-benchmarks.md) — Benchmark methodology, measured CPU latency/memory comparisons (`unlabelled_real`), and pending `labelled_real` accuracy status.
+- [docs/experiments.md](docs/experiments.md) — Executed 10-scenario & controlled-video join/split suites (`synthetic`) and planned empirical experiments.
+- [docs/evaluation-methodology.md](docs/evaluation-methodology.md) — Formal metrics (Precision/Recall/F1/IoU/AP, transition latency, IDF1, ID switches) and experimental validity safeguards.
 - [docs/dataset.md](docs/dataset.md) — Dataset licensing, splits, annotations, and reproducibility notes.
 - [docs/technical-report.md](docs/technical-report.md) — Technical report outline.
 - [docs/PILOT_SECURITY_RUNBOOK.md](docs/PILOT_SECURITY_RUNBOOK.md) — Security operations, secret rotation, TLS proxy, and backup/recovery procedures.
@@ -154,10 +155,14 @@ Build and verify the frontend production bundle:
 cd frontend && npm run build
 ```
 
-Run dependency vulnerability scans:
+Run dependency vulnerability scans and reproducible CV benchmarks:
 ```bash
 .venv/bin/pip-audit
 cd frontend && npm audit --omit=dev
+
+# Reproducible YOLO speed/RAM benchmark + charts (outputs saved in gitignored benchmarks/outputs/)
+PYTHONPATH=. .venv/bin/python scripts/benchmarks/run_benchmark.py --config benchmarks/configs/sample_benchmark.json --charts
+PYTHONPATH=. .venv/bin/python scripts/evaluation/evaluate_pipeline.py layout-suite
 ```
 
 ---

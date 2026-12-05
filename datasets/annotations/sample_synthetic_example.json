@@ -1,0 +1,73 @@
+{
+  "dataset_name": "synthetic_schema_example_v1",
+  "version": "1.0.0",
+  "category": "synthetic",
+  "license_name": "MIT",
+  "attribution": "Generated programmatically as a schema example for TablePulse AI",
+  "source": "internal_synthetic_example",
+  "split": "eval",
+  "frames": [
+    {
+      "frame_idx": 0,
+      "timestamp_s": 0.0,
+      "width": 1280,
+      "height": 720,
+      "people": [
+        { "bbox_norm": [0.14, 0.27, 0.21, 0.42], "track_id": "P1", "posture": "seated" }
+      ],
+      "tables": [
+        {
+          "physical_id": "T1",
+          "logical_group_id": "T1",
+          "bbox_norm": [0.10, 0.25, 0.25, 0.45],
+          "polygon_norm": [[0.10, 0.25], [0.25, 0.25], [0.25, 0.45], [0.10, 0.45]]
+        },
+        {
+          "physical_id": "T2",
+          "logical_group_id": "T2",
+          "bbox_norm": [0.35, 0.25, 0.50, 0.45],
+          "polygon_norm": [[0.35, 0.25], [0.50, 0.25], [0.50, 0.45], [0.35, 0.45]]
+        }
+      ],
+      "occupancy": [
+        { "table_id": "T1", "occupied": true, "people_count": 1 },
+        { "table_id": "T2", "occupied": false, "people_count": 0 }
+      ]
+    },
+    {
+      "frame_idx": 5,
+      "timestamp_s": 1.0,
+      "width": 1280,
+      "height": 720,
+      "people": [
+        { "bbox_norm": [0.23, 0.27, 0.30, 0.42], "track_id": "P1", "posture": "seated" }
+      ],
+      "tables": [
+        {
+          "physical_id": "T1",
+          "logical_group_id": "T1+T2",
+          "bbox_norm": [0.20, 0.25, 0.35, 0.45],
+          "polygon_norm": [[0.20, 0.25], [0.35, 0.25], [0.35, 0.45], [0.20, 0.45]]
+        },
+        {
+          "physical_id": "T2",
+          "logical_group_id": "T1+T2",
+          "bbox_norm": [0.356, 0.25, 0.506, 0.45],
+          "polygon_norm": [[0.356, 0.25], [0.506, 0.25], [0.506, 0.45], [0.356, 0.45]]
+        }
+      ],
+      "occupancy": [
+        { "table_id": "T1+T2", "occupied": true, "people_count": 1 }
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "event_type": "TABLE_JOINED",
+      "timestamp_s": 1.0,
+      "frame_idx": 5,
+      "physical_ids": ["T1", "T2"],
+      "logical_id": "T1+T2"
+    }
+  ]
+}

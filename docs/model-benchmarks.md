@@ -1,56 +1,69 @@
-# Model Benchmarks & Evaluation Status
+# Model Benchmarks & Performance Comparison
 
-This document establishes a transparent, reproducible benchmark comparison structure across the YOLO models configured in TablePulse AI (`yolov8n.pt`, `yolov8s.pt`, `yolov8m.pt`, and `yolov8s-seg.pt`).
+This document presents reproducible runtime benchmarks and evaluation methodology across the YOLO models configured in **TablePulse AI** (`yolov8n.pt`, `yolov8s.pt`, `yolov8m.pt`, and `yolov8s-seg.pt`).
 
-> **Research Integrity Policy:** No synthetic test assertion or unlabelled exploratory inspection is presented below as real-world restaurant accuracy. Quantitative precision, recall, mAP, and MOTA/IDF1 metrics remain **pending** until annotated multi-venue ground-truth evaluation runs are executed in `benchmarks/`.
+> **Research Integrity Notice:** Throughput, latency, and memory figures below were measured locally on **unlabelled exploratory footage (`unlabelled_real`)**. Precision, recall, F1, IoU, AP, and tracking IDF1 against real-world dining-room footage remain **`NOT EVALUATED`** until manually annotated ground truth is collected (`docs/dataset.md`, `docs/evaluation-methodology.md`).
 
 ---
 
-## 1. Models Configured in the Codebase
+## 1. Supported Models & Non-Interchangeability Note
 
-| Model File | Role in TablePulse AI | Weight File Size (`data/models/`) | Default Status |
+| Model File | Weight Size | Primary Task in TablePulse AI | COCO Classes Active |
 | :--- | :--- | :--- | :--- |
-| `yolov8n.pt` | Lightweight person detection (`class 0`) | ~6.2 MB | Supported option (edge / CPU speed) |
-| `yolov8s.pt` | Balanced person detection (`class 0`) | ~22 MB | **Default occupancy detector** (`CV_YOLO_MODEL`) |
-| `yolov8m.pt` | Higher-capacity person detection (`class 0`) | ~50 MB | Supported option in Admin Settings & Video Sandbox |
-| `yolov8s-seg.pt` | Tabletop segmentation (`class 60`) & chair context (`class 56`) | ~23 MB | **Default layout detector** (`CV_TABLE_MODEL`) |
+| `yolov8n.pt` | `6.25 MB` | Fast person occupancy detection | Class `0` (`person`) |
+| `yolov8s.pt` | `21.54 MB` | **Default** person occupancy detector (`CV_YOLO_MODEL`) | Class `0` (`person`) |
+| `yolov8m.pt` | `49.72 MB` | Higher-capacity person detector | Class `0` (`person`) |
+| `yolov8s-seg.pt` | `22.81 MB` | **Default** tabletop segmentation & context (`CV_TABLE_MODEL`) | Classes `60` (`dining table`), `56` (`chair`), `0` (`person`) |
+
+`yolov8s-seg.pt` serves a structurally different task (multi-class instance segmentation for furniture polygons and chair context) from `yolov8n/s/m` (class-0 person detection) and is compared alongside them strictly as a separate pipeline stage (`role: table_segmentation_and_context`).
 
 ---
 
-## 2. Evaluation Tier Separation
+## 2. Benchmark Hardware & Execution Conditions (`BMK_20261205T083047Z_f368ad`)
 
-To prevent conflating engineering regression tests with real-world accuracy benchmarks, TablePulse AI categorizes all evaluations into three explicit tiers:
-
-### Tier A — Synthetic Geometry, FSM & Tracking Stress Tests *(Completed)*
-Tests deterministic algorithmic correctness on controlled synthetic bounding boxes, occlusion trajectories, and generated videos (`cv_engine/tests/`):
-- `test_cv_engine.py`: ROI geometry edge cases, waiter-vs-seated FSM transitions, real `yolov8n.pt` inference on a generated video frame.
-- `test_phase3_stability.py`: 60-second simulated multi-table occupancy timeline stability.
-- `test_regression_fixes.py`: 1-to-1 tight-aisle assignment, standing waiter posture filter (`aspect_ratio > 2.1`), non-convex L/U-shaped polygon rasterization, grace-period timing, and thread-safe model loading.
-- `test_stage_c_table_tracker.py` / `test_stage_d_layout_intelligence.py` / `test_stage_e_multi_cam_layout.py` / `test_phase4_evaluation.py`: 14 synthetic Phase 4 layout scenarios (static tables, `T1+T2` join, 3-table join, split, non-consecutive `T2+T4` join, rotation/relocation, crowding/aisle waiter rejection, multi-camera seam occupancy attribution).
-- `test_phase4_2_autonomous_e2e.py`: End-to-end backend + Video Testing + CV runner integration verifying autonomous `T1+T2` joining, WebSocket layout broadcasts, separation back to `T1` and `T2`, and preserved occupancy history on controlled test footage (`phase4_2_join_separate.mp4`).
-
-*Note: Synthetic pass/fail checks validate software behavior and geometric edge cases; they do **not** measure real-world dining-room mAP or precision/recall.*
-
-### Tier B — Unlabelled Exploratory Video Validation *(Completed Qualitatively)*
-Exploratory qualitative tests on Creative Commons video (`Restoracio_en_Limo_CC_BY_SA_4.0.webm`) verify runtime execution without crashes:
-- `test_yolo_seg_table_detector_on_cc_restaurant_frame` ([cv_engine/tests/test_stage_b_table_detector.py](../cv_engine/tests/test_stage_b_table_detector.py)) confirms `TableDetector("yolov8s-seg.pt", conf=0.22)` detects `>= 2` valid normalized dining-table polygons with positive inference latency on frame 180 of the CC-BY-SA restaurant video.
-- Quantitative accuracy against human-annotated frame ground truth has **not** yet been computed on this clip.
-
-### Tier C — Annotated Real-World Benchmark Suite *(Planned)*
-Structured comparison table to be populated **only** after running controlled benchmark scripts against a labelled ground-truth evaluation split (see [docs/dataset.md](dataset.md) and [docs/experiments.md](experiments.md)):
-
-| Model | Task | Eval Resolution (`imgsz`) | Precision | Recall | F1 / mAP@0.5 | Mean Latency (ms/frame) | Hardware / Runtime |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `yolov8n.pt` | Person Occupancy (`class 0`) | 640 | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
-| `yolov8s.pt` | Person Occupancy (`class 0`) | 640 | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
-| `yolov8m.pt` | Person Occupancy (`class 0`) | 640 | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
-| `yolov8s-seg.pt` | Table Detection (`class 60`) | 640 | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
+- **Experiment ID:** `BMK_20261205T083047Z_f368ad` (`2026-12-05T08:31:08Z`)
+- **Dataset:** `Restoracio_en_Limo_CC_BY_SA_4.0.webm` (`category: unlabelled_real`, `1920x1080` decoded input, `imgsz=640`, `30` sampled frames at stride `4`, `2` repetitions = `60` measured passes/model after `2` excluded warm-up frames)
+- **Hardware:** `macOS-27.0.1-arm64`, 8-core Apple Silicon CPU (`device="cpu"`), `8.0 GB` RAM (`CUDA`: unavailable; `MPS`: available on host but benchmarked deterministically on CPU), Python `3.9.6`, PyTorch `2.8.0`, Ultralytics `8.4.123`, OpenCV `5.1.0`, seed `42`
+- **Thresholds:** `conf_person = 0.40` (`yolov8n/s/m`), `conf_table = 0.24` (`yolov8s-seg`)
 
 ---
 
-## 3. Reproducible Benchmark Logging Requirements
+## 3. Measured Speed & Resource Results (`unlabelled_real`)
 
-When populating Tier C results in future commits, every recorded row should include:
-1. Exact benchmark script SHA / commit and Python/PyTorch/Ultralytics package versions.
-2. Exact hardware device (`CPU`, `MPS`, or `CUDA GPU` model) and `imgsz` / confidence threshold parameters.
-3. Explicit split identifier (`val` vs `test`, venue-disjoint) and sample frame/sequence counts.
+| Model (`role`) | Load (s) | Inf Mean +/- Rep Std (ms) | Inf Median (ms) | Inf P95 (ms) | Inf P99 (ms) | Isolated Inf FPS | Full Pipeline FPS | Process CPU Mean (%) | Avg / Peak RSS RAM (MB) | Errors |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `yolov8n.pt` (`person`) | `0.348` | `30.83 +/- 3.15` | `28.06` | `33.27` | `89.39` | `32.44` | `32.19` | `218.81` | `493.35 / 525.38` | `0` |
+| `yolov8s.pt` (`person`) | `0.045` | `55.86 +/- 0.64` | `54.43` | `62.34` | `66.26` | `17.90` | `17.80` | `228.42` | `490.96 / 536.97` | `0` |
+| `yolov8m.pt` (`person`) | `0.122` | `124.08 +/- 2.33` | `120.03` | `139.53` | `197.34` | `8.06` | `8.04` | `205.51` | `462.07 / 547.09` | `0` |
+| `yolov8s-seg.pt` (`table_seg`) | `0.049` | `88.10 +/- 3.10` | `85.41` | `93.17` | `150.37` | `11.35` | `11.35` | `234.45` | `527.00 / 604.12` | `0` |
+
+### Observations & Caveats
+1. **Model Scale vs. CPU Throughput:** On this 8-core arm64 CPU, `yolov8n.pt` is ~`1.8x` faster than `yolov8s.pt` and ~`4.0x` faster than `yolov8m.pt`. Note that `yolov8n.pt` took `0.348 s` on load partly due to cold PyTorch/Ultralytics runtime initialization on the first model in the process; subsequent loads were `0.045`–`0.122 s`.
+2. **Process CPU % Interpretation:** `psutil` sums CPU utilization across all logical cores (`205%`–`234%` indicates ~`2.1`–`2.3` cores saturated out of 8).
+3. **Dual-Model Runtime Cost:** During live autonomous layout scans, `CameraPipelineWorker` executes **both** `YOLOPersonDetector` and `TableDetector`. At default CPU speeds (`55.86 ms + 88.10 ms = ~144 ms`), layout scan frames run at ~`6.9` FPS ceiling, which motivates throttling layout scans via `CV_LAYOUT_SCAN_INTERVAL` (`0.75 s`–`1.2 s`).
+4. **Raw Unlabelled Detections Are Not Accuracy:** Total raw predictions emitted across 60 passes were `444` (`yolov8n`), `608` (`yolov8s`), `540` (`yolov8m`), and `12` tables (`yolov8s-seg`). Without ground truth, higher detection count does not prove higher F1.
+
+---
+
+## 4. Labelled Real-World Accuracy Comparison (`NOT EVALUATED`)
+
+No human-annotated real dining-room ground-truth split exists yet in the repository; all accuracy and tracking columns below remain explicitly unevaluated:
+
+| Model | Task | Eval Dataset (`labelled_real`) | Precision | Recall | F1 | AP@0.50 | AP@0.50:0.95 | Mean TP IoU | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `yolov8n.pt` | Person Detection | *Pending* | *NOT EVALUATED* | *NOT EVALUATED* | *NOT EVALUATED* | *NOT EVALUATED* | *NOT EVALUATED* | *NOT EVALUATED* | Pending GT |
+| `yolov8s.pt` | Person Detection | *Pending* | *NOT EVALUATED* | *NOT EVALUATED* | *NOT EVALUATED* | *NOT EVALUATED* | *NOT EVALUATED* | *NOT EVALUATED* | Pending GT |
+| `yolov8m.pt` | Person Detection | *Pending* | *NOT EVALUATED* | *NOT EVALUATED* | *NOT EVALUATED* | *NOT EVALUATED* | *NOT EVALUATED* | *NOT EVALUATED* | Pending GT |
+| `yolov8s-seg.pt` | Table Segmentation | *Pending* | *NOT EVALUATED* | *NOT EVALUATED* | *NOT EVALUATED* | *NOT EVALUATED* | *NOT EVALUATED* | *NOT EVALUATED* | Pending GT |
+
+---
+
+## 5. Reproduction Command
+
+Artifacts (JSON, CSV, Markdown, and Matplotlib PNG charts for measured runs) save cleanly under a non-overwriting timestamped folder in gitignored `benchmarks/outputs/`:
+
+```bash
+PYTHONPATH=. .venv/bin/python scripts/benchmarks/run_benchmark.py \
+  --config benchmarks/configs/sample_benchmark.json \
+  --charts
+```

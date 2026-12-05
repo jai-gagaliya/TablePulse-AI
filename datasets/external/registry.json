@@ -1,0 +1,19 @@
+{
+  "external_sources": [
+    {
+      "id": "restoracio_en_limo_cc_by_sa",
+      "filename": "Restoracio_en_Limo_CC_BY_SA_4.0.webm",
+      "source": "Wikimedia Commons (local development copy stored outside Git in data/test_videos/)",
+      "original_creator": "Wikimedia Commons contributor (attribution carried in original CC-BY-SA file record)",
+      "license": "CC-BY-SA 4.0",
+      "attribution_requirement": "Credit original Wikimedia Commons author and share adaptations under CC-BY-SA 4.0",
+      "local_path": "data/test_videos/Restoracio_en_Limo_CC_BY_SA_4.0.webm",
+      "resolution": "1920x1080",
+      "fps": 29.97,
+      "frame_count": 207,
+      "intended_use": "Unlabelled exploratory inference latency, memory, and qualitative table segmentation smoke testing",
+      "annotations_available": false,
+      "dataset_category": "unlabelled_real"
+    }
+  ]
+}

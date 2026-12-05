@@ -8,6 +8,7 @@ Related documentation:
 - [Model Benchmarks & Evaluation Status](model-benchmarks.md)
 - [Experiments](experiments.md)
 - [Dataset Specification](dataset.md)
+- [Evaluation Methodology](evaluation-methodology.md)
 - [Technical Report Outline](technical-report.md)
 
 ---
@@ -240,9 +241,9 @@ TablePulse AI configures four pretrained Ultralytics weights inside `data/models
 
 | Tier | Source / Script | Footage Type & Frames | Labelled Ground Truth? | Verified Result / What It Demonstrates |
 | :--- | :--- | :--- | :--- | :--- |
-| **Tier A: Synthetic & Deterministic E2E** | [cv_engine/tests/](../cv_engine/tests/) (`test_cv_engine.py`, `test_phase3_stability.py`, `test_regression_fixes.py`, `test_phase4_evaluation.py`) & [test_phase4_2_autonomous_e2e.py](../backend/tests/test_phase4_2_autonomous_e2e.py) | Synthetic bounding-box timelines (Scenarios S1–S14) + rendered test clips (`phase4_2_join_separate.mp4` + synthetic OpenCV frames) | Synthetic / scripted assertions | Confirms software FSM hysteresis, 1-to-1 ROI matching, composite tracking, `T1+T2` join/split WS updates, and `yolov8n.pt`/`yolov8s.pt` execution without crashes. **Does not establish real-world accuracy.** |
-| **Tier B: Unlabelled Exploratory Clip** | [test_stage_b_table_detector.py](../cv_engine/tests/test_stage_b_table_detector.py) | Frame `180` of real CC-BY-SA dining clip (`Restoracio_en_Limo_CC_BY_SA_4.0.webm`) | **Unlabelled** | Confirms `TableDetector("yolov8s-seg.pt", conf=0.22)` returns $\ge 2$ normalized table polygons with positive `inference_ms`. **Does not establish precision, recall, or mAP.** |
-| **Tier C: Annotated Real-World Benchmark** | [docs/model-benchmarks.md](model-benchmarks.md) | Real multi-venue dining footage | **Not Yet Collected** | **Pending / TBD** — no persisted genuine FPS, avg/P95 latency, CPU, RAM, precision, or recall benchmark dataset results are currently recorded in the repository. |
+| **Tier A: Synthetic & Controlled E2E** | [cv_engine/tests/](../cv_engine/tests/), [test_phase4_2_autonomous_e2e.py](../backend/tests/test_phase4_2_autonomous_e2e.py), & [docs/experiments.md](experiments.md) (`LAY10`, `CVID`) | 10-scenario & S1–S14 synthetic timelines + rendered clip (`phase4_2_join_separate.mp4`) | Synthetic / scripted truth | Confirms FSM hysteresis, 1-to-1 ROI matching, composite tracking, 10/10 synthetic layout scenarios, and end-to-end `T1+T2` join/split on `phase4_2_join_separate.mp4` (`81.94 ms` person / `83.27 ms` table-seg mean). **Does not establish real-world accuracy.** |
+| **Tier B: Unlabelled Exploratory Clip** | [test_stage_b_table_detector.py](../cv_engine/tests/test_stage_b_table_detector.py) & [docs/model-benchmarks.md](model-benchmarks.md) (`BMK_20261205T083047Z_f368ad`) | Real CC-BY-SA dining clip (`Restoracio_en_Limo_CC_BY_SA_4.0.webm`, 30 sampled frames x 2 reps) | **Unlabelled** | Measures CPU inference FPS (`32.44` / `17.90` / `8.06` / `11.35`), P95 latencies, and RSS RAM (`525`–`604 MB`) across all 4 weights on arm64 CPU. **Does not establish precision, recall, or mAP.** |
+| **Tier C: Annotated Real-World Benchmark** | [docs/model-benchmarks.md](model-benchmarks.md) & [docs/evaluation-methodology.md](evaluation-methodology.md) | Real multi-venue dining footage | **Not Yet Collected** | **`NOT EVALUATED`** — evaluation scripts exist (`scripts/evaluation/evaluate_pipeline.py`), awaiting manually annotated real restaurant footage for precision, recall, F1, AP, IDF1, and transition latency. |
 
 ---
 

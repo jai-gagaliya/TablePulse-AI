@@ -1,41 +1,70 @@
-# Dataset Specification, Licensing & Reproducibility
+# Dataset Specification, Licensing & Annotation Framework
 
-This document details local test clips present during development, Git exclusion rules for media binaries, planned dataset annotation design, and reproducibility guidelines.
-
----
-
-## 1. Local Development Test Media Inventory (Excluded from Git)
-
-Large binary video clips stored locally in `data/test_videos/` are **excluded from version control via `.gitignore`** (`data/`, `*.mp4`, `*.webm`) to keep the repository lightweight and prevent accidental redistribution or privacy exposure:
-
-| Filename (Local Only) | Purpose & Provenance | Git Status |
-| :--- | :--- | :--- |
-| `Restoracio_en_Limo_CC_BY_SA_4.0.webm` | Exploratory third-party restaurant dining scene (Creative Commons Attribution-ShareAlike 4.0) used in qualitative smoke tests ([test_stage_b_table_detector.py](../cv_engine/tests/test_stage_b_table_detector.py)). | **Excluded** |
-| `phase4_2_join_separate.mp4` | Controlled synthetic/rendered test sequence demonstrating two tables joining (`T1+T2`) and separating (`T1`, `T2`) for deterministic CI regression testing ([test_phase4_2_autonomous_e2e.py](../backend/tests/test_phase4_2_autonomous_e2e.py)). | **Excluded** |
-| Local uploaded test sandbox clips (`vid_*.mp4`) | Admin sandbox verification clips created during local UI testing. | **Excluded** |
-
-> **Important:** Any contributor cloning the repository should place test videos locally in `data/test_videos/` rather than committing video files into Git.
+This document records all local video datasets, external media licences, ground-truth annotation schemas, labelling guidelines, dataset splits, and reproducibility rules for **TablePulse AI**.
 
 ---
 
-## 2. Planned Annotated Benchmark Dataset Design *(Not Yet Collected)*
+## 1. Repository Dataset Structure (`datasets/`)
 
-To measure quantitative real-world performance rigorously (Tier C in [docs/model-benchmarks.md](model-benchmarks.md)), a dedicated dataset should follow these design requirements:
+```text
+datasets/
+├── README.md                                  # Rules & validation command
+├── annotations/
+│   ├── schema.json                            # JSON Schema (frame boxes, polygons, occupancy, transitions)
+│   └── sample_synthetic_example.json          # Minimal 2-frame synthetic schema example
+├── external/
+│   └── registry.json                          # Source, creator, licence & attribution registry
+├── synthetic/
+│   └── README.md                              # Synthetic sequence conventions
+└── splits/
+    └── README.md                              # Venue-disjoint split policy
+```
 
-### Licensing & Privacy Compliance
-- Use only **explicitly consented staged recordings** or **openly licensed footage** (e.g., CC-BY / CC-BY-SA) with documented attribution and source URLs.
-- Never include unconsented customer CCTV footage from live commercial restaurants in public repositories.
-- Blur faces or exclude biometric facial metadata if publishing visual samples alongside annotations.
+Raw videos (`.mp4`, `.avi`, `.mov`, `.mkv`, `.webm`), `data/test_videos/`, `datasets/raw/`, and `datasets/processed/` are excluded from Git via `.gitignore` to keep the repository lightweight and protect privacy/licences.
 
-### Planned Annotation Schema
-1. **Per-Frame Object Annotations (COCO-compatible JSON / YOLO format):**
-   - `person` (`class 0`) with optional posture attribute (`seated` vs `standing_staff`).
-   - `dining_table` (`class 60`) segmentation polygon + oriented bounding box (`cx, cy, w, h, theta`).
-   - `chair` (`class 56`) bounding boxes for seating context.
-2. **Frame-Sequence State & Event Labels:**
-   - Persistent `physical_table_id` (`T1`, `T2`, ...) across frames.
-   - Logical table ground truth (`T1`, `T2`, `T1+T2`, ...) with exact event timestamps `[t_start, t_end]` for `JOIN_START`, `JOIN_CONFIRMED`, `SPLIT_START`, `SPLIT_CONFIRMED`, and `OCCUPIED` / `VACANT` ground-truth intervals.
+---
 
-### Split & Anti-Leakage Rules
-- **Strict Venue-Disjoint Splits:** Frames or sequences from the same restaurant camera viewpoint must **never** appear in both training and validation/test splits (`train`, `val`, `test` split strictly by distinct venue/camera environment).
-- **Reproducibility Manifests:** Commit only lightweight text manifests (hashes, split lists, camera metadata, license attributions) under `datasets/` rather than raw video binaries.
+## 2. Dataset Inventory & Licence Attribution
+
+| Dataset / Clip ID | Category | Local Path (Gitignored) | Resolution / FPS / Frames | Licence & Attribution | Annotations Available? | Intended Use |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `Restoracio_en_Limo_CC_BY_SA_4.0` | `unlabelled_real` | `data/test_videos/Restoracio_en_Limo_CC_BY_SA_4.0.webm` | `1920x1080`, `29.97` FPS, `207` frames | **CC-BY-SA 4.0** (Wikimedia Commons contributor; record in [datasets/external/registry.json](../datasets/external/registry.json)) | **No** (unlabelled) | Exploratory inference throughput, RAM/CPU benchmarking & qualitative segmentation smoke tests |
+| `phase4_2_join_separate` | `synthetic` | `data/test_videos/phase4_2_join_separate.mp4` | `1280x720`, `10.0` FPS, `170` frames | Internal MIT rendered test clip | Expected transition points (`T1+T2` join & separation) | Controlled end-to-end join/split CV regression & pipeline latency tests |
+| `synthetic_schema_example_v1` | `synthetic` | [datasets/annotations/sample_synthetic_example.json](../datasets/annotations/sample_synthetic_example.json) | `1280x720`, `2` frames | MIT (programmatic schema illustration) | Yes (synthetic schema verification) | Schema validation & unit test fixture |
+| Future Multi-Venue Labelled Dataset | `labelled_real` | *Not yet collected* | *TBD* | Consented / explicitly licensed multi-venue footage | **Pending** | Real-world precision/recall/AP/IDF1/transition evaluation |
+
+---
+
+## 3. Ground-Truth Annotation Format ([datasets/annotations/schema.json](../datasets/annotations/schema.json))
+
+Annotation files use UTF-8 JSON validated strictly by `load_and_validate_dataset()` (`scripts/annotations/validate_annotations.py`). Top-level required metadata fields include `dataset_name`, `version`, `category` (`synthetic`, `unlabelled_real`, or `labelled_real`), `license_name`, `attribution`, `source`, `split`, `frames`, and optional `transitions`.
+
+### Per-Frame Fields
+- `frame_idx`, `timestamp_s`, `width`, `height`: Non-negative sequential index, timestamp in seconds, and positive image pixel dimensions.
+- `people`: List of `{bbox_norm | bbox_xyxy, track_id, posture}` (`posture`: `"seated"`, `"standing"`, or `null`).
+- `tables`: List of `{physical_id, logical_group_id, bbox_norm | bbox_xyxy, polygon_norm}` where `physical_id` identifies the physical tabletop (`T1`, `T2`, ...) and `logical_group_id` tracks combined groups (`T1+T2`).
+- `occupancy`: List of `{table_id, occupied, people_count}` defining ground-truth logical table occupancy at that frame.
+
+### Layout Transition Events (`transitions`)
+- `{event_type, timestamp_s, frame_idx, physical_ids, logical_id}` marking exact timestamps of `TABLE_JOINED`, `TABLE_SEPARATED`, and `TABLE_MOVED`.
+
+---
+
+## 4. Annotation Guidelines
+
+To keep multi-annotator real-world labelling consistent:
+1. **Person Boxes:** Tightly bound visible head, torso, and limbs; assign `"seated"` when the patron's weight rests on a dining chair/bench at a table and `"standing"` for walking patrons or service staff.
+2. **Dining-Table Polygons:** Trace the tabletop surface polygon (`polygon_norm`) excluding pushed-out empty chairs; keep `physical_id` constant even when pushed against another table (`logical_group_id = "T1+T2"`).
+3. **Occupancy Ground Truth:** Mark `occupied = true` from the moment the first guest sits down (`TO_OCCUPIED` onset) until the last guest departs (`TO_VACANT` onset). Annotate raw reality rather than smoothing over detector hysteresis so confirmation latency can be measured honestly.
+4. **Join/Separation Onsets:** Record `TABLE_JOINED` when tables physically settle edge-to-edge to seat a combined party, and `TABLE_SEPARATED` when tables settle apart with a usable walkway/gap.
+
+---
+
+## 5. Data Splits & Reproducibility
+
+- **Strict Venue-Disjoint Splitting:** Frames or clips recorded by the same physical camera must never span across `train`, `val`, and `test`.
+- **Category Isolation:** Never combine `synthetic`, `unlabelled_real`, and `labelled_real` scores.
+- **Validation Command:**
+  ```bash
+  .venv/bin/python scripts/annotations/validate_annotations.py datasets/annotations/sample_synthetic_example.json --width 1280 --height 720
+  ```

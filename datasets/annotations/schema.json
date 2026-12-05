@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TablePulse AI Ground-Truth Frame & Layout Annotation Schema",
+  "type": "object",
+  "required": ["dataset_name", "version", "category", "license_name", "attribution", "source", "frames"],
+  "properties": {
+    "dataset_name": { "type": "string" },
+    "version": { "type": "string" },
+    "category": { "type": "string", "enum": ["synthetic", "unlabelled_real", "labelled_real"] },
+    "license_name": { "type": "string" },
+    "attribution": { "type": "string" },
+    "source": { "type": "string" },
+    "split": { "type": "string", "enum": ["train", "val", "test", "eval"] },
+    "frames": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["frame_idx", "timestamp_s", "width", "height"],
+        "properties": {
+          "frame_idx": { "type": "integer", "minimum": 0 },
+          "timestamp_s": { "type": "number", "minimum": 0 },
+          "width": { "type": "integer", "minimum": 1 },
+          "height": { "type": "integer", "minimum": 1 },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "bbox_norm": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+                "bbox_xyxy": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+                "track_id": { "type": ["string", "null"] },
+                "posture": { "type": ["string", "null"], "enum": ["seated", "standing", null] }
+              }
+            }
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["physical_id"],
+              "properties": {
+                "physical_id": { "type": "string" },
+                "logical_group_id": { "type": ["string", "null"] },
+                "bbox_norm": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+                "bbox_xyxy": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+                "polygon_norm": {
+                  "type": "array",
+                  "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+                }
+              }
+            }
+          },
+          "occupancy": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["table_id", "occupied"],
+              "properties": {
+                "table_id": { "type": "string" },
+                "occupied": { "type": "boolean" },
+                "people_count": { "type": "integer", "minimum": 0 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "transitions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["event_type", "timestamp_s", "physical_ids", "logical_id"],
+        "properties": {
+          "event_type": { "type": "string", "enum": ["TABLE_JOINED", "TABLE_SEPARATED", "TABLE_MOVED"] },
+          "timestamp_s": { "type": "number", "minimum": 0 },
+          "frame_idx": { "type": ["integer", "null"] },
+          "physical_ids": { "type": "array", "items": { "type": "string" } },
+          "logical_id": { "type": "string" }
+        }
+      }
+    }
+  }
+}
