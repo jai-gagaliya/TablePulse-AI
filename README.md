@@ -89,8 +89,9 @@ TablePulse AI investigates how combining person detection, instance-level tablet
 ```
 
 For deeper documentation, see:
-- [docs/architecture.md](docs/architecture.md) — Backend, frontend, storage schema, WebSocket, and security boundaries.
-- [docs/cv-pipeline.md](docs/cv-pipeline.md) — Detailed walkthrough of the computer vision and autonomous layout pipeline.
+- [docs/architecture.md](docs/architecture.md) — 6-layer system architecture diagram, backend/frontend communication, persistence, and security boundaries.
+- [docs/table-layout-intelligence.md](docs/table-layout-intelligence.md) — Autonomous table tracking, joining (`T1+T2`), separation, anti-false-merge rules, and occupancy preservation diagram.
+- [docs/cv-pipeline.md](docs/cv-pipeline.md) — Detailed walkthrough of the computer vision pipeline and module APIs.
 - [docs/model-benchmarks.md](docs/model-benchmarks.md) — Benchmark structure distinguishing synthetic checks from unlabelled/planned real-world evaluations.
 - [docs/experiments.md](docs/experiments.md) — Autonomous layout experiments and protocol definitions.
 - [docs/dataset.md](docs/dataset.md) — Dataset licensing, splits, annotations, and reproducibility notes.
