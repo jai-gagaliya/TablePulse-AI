@@ -202,16 +202,6 @@ See [docs/phase5-improvement-report.md](docs/phase5-improvement-report.md) and [
 
 ---
 
-## Recommended Portfolio Screenshots
-
-To showcase the live UI clearly in a portfolio or release notes (capture live frames following [docs/final-demo-guide.md](docs/final-demo-guide.md); no fabricated screenshots are committed here):
-1. **Operations Overview + Spatial Floor Plan (`OverviewPage` / `LiveFloorPlanPage`):** Live status badges (`AVAILABLE`, `OCCUPIED`, `NEEDS_CLEANING`, `RESERVED`), KPI strip, and `Demo Mode` controls.
-2. **External Video Testing Sandbox (`VideoTestingPage`):** Side-by-side original and annotated YOLOv8 person + tabletop polygon frame with live occupancy timeline and `TABLE_JOINED` / `TABLE_SEPARATED` events.
-3. **Table Detail Drawer Checkout (`TableDetailDrawer`):** Live duration timer, waiting-list quick seat, GST multi-item bill drawer, and returning customer opt-in consent.
-4. **Customer & Business Intelligence (`IntelligencePage`):** Revenue trends chart, returning customer inspection modal (`Customer Database`), loyalty visit buckets, and item/category analytics.
-
----
-
 ## Privacy & Security Considerations
 
 *Engineering safeguards implemented in code (not independently audited or legally certified):*
