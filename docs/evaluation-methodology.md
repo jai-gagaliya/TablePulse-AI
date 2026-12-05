@@ -67,6 +67,7 @@ Evaluating occupancy solely per frame violates sample independence because conse
 
 The controlled 10-scenario suite (`layout-suite`) and controlled video test (`controlled-video`) verify:
 - **10 Mandatory Scenarios (`L01`–`L10`):** Separate stationary tables, close approach without join, 2-table join (`T1 + T2 → T1+T2`), 3-table join (`T1+T2+T3`), sustained stability, separation (`T1+T2 → T1 + T2`), independent movement, passing waiter in narrow aisle, partial occlusion during join, and partial occlusion during separation.
+- **20-Scenario Synthetic End-to-End Video Suite (`S01`–`S20`):** Extends geometric unit validation with rendered multi-condition MP4 video feeds (`scripts/evaluation/run_synthetic_suite.py`, [Synthetic Validation Report](synthetic-validation-report.md)) exercising real `YOLOPersonDetector` and `TableDetector` inference under seated patron occlusion, dim lighting, 640x360 camera noise, and camera blackouts.
 - **Measured Signals:** Correct/false/missed merges, correct/false/missed separations, join & separation confirmation latencies (`s`), physical identity preservation (`["T1", "T2"]`), and active occupancy state preservation across ID transitions.
 
 ---

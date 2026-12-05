@@ -92,8 +92,9 @@ For deeper documentation, see:
 - [docs/architecture.md](docs/architecture.md) — 6-layer system architecture diagram, backend/frontend communication, persistence, and security boundaries.
 - [docs/table-layout-intelligence.md](docs/table-layout-intelligence.md) — Autonomous table tracking, joining (`T1+T2`), separation, anti-false-merge rules, and occupancy preservation diagram.
 - [docs/cv-pipeline.md](docs/cv-pipeline.md) — Detailed walkthrough of the computer vision pipeline and module APIs.
-- [docs/model-benchmarks.md](docs/model-benchmarks.md) — Benchmark methodology, measured CPU latency/memory comparisons (`unlabelled_real`), and pending `labelled_real` accuracy status.
-- [docs/experiments.md](docs/experiments.md) — Executed 10-scenario & controlled-video join/split suites (`synthetic`) and planned empirical experiments.
+- [docs/model-benchmarks.md](docs/model-benchmarks.md) — Benchmark methodology, measured CPU latency/memory comparisons (`unlabelled_real`), synthetic multi-model accuracy/scaling, and pending `labelled_real` accuracy status.
+- [docs/synthetic-validation-report.md](docs/synthetic-validation-report.md) — 20-scenario deterministic synthetic CV evaluation (`SYNTH20`), concurrency scaling (`SCALE`), candid failure analysis, and full-stack Playwright UI verification.
+- [docs/experiments.md](docs/experiments.md) — Executed synthetic suites and planned empirical experiments.
 - [docs/evaluation-methodology.md](docs/evaluation-methodology.md) — Formal metrics (Precision/Recall/F1/IoU/AP, transition latency, IDF1, ID switches) and experimental validity safeguards.
 - [docs/dataset.md](docs/dataset.md) — Dataset licensing, splits, annotations, and reproducibility notes.
 - [docs/technical-report.md](docs/technical-report.md) — Technical report outline.
@@ -148,7 +149,7 @@ Run the complete automated backend + computer vision suite (all tests covering C
 PYTHONPATH=. env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
   .venv/bin/pytest backend/tests/ cv_engine/tests/ -v
 ```
-Currently observed suite result: **49 passed** (`backend/tests/` and `cv_engine/tests/`).
+Currently observed suite result: **57 passed** (`backend/tests/` and `cv_engine/tests/`, including synthetic dataset generation, schema validation, and Playwright full-stack responsive UI verification).
 
 Build and verify the frontend production bundle:
 ```bash
@@ -160,9 +161,11 @@ Run dependency vulnerability scans and reproducible CV benchmarks:
 .venv/bin/pip-audit
 cd frontend && npm audit --omit=dev
 
-# Reproducible YOLO speed/RAM benchmark + charts (outputs saved in gitignored benchmarks/outputs/)
+# Reproducible YOLO speed/RAM & synthetic validation benchmarks (outputs saved in gitignored benchmarks/outputs/)
 PYTHONPATH=. .venv/bin/python scripts/benchmarks/run_benchmark.py --config benchmarks/configs/sample_benchmark.json --charts
 PYTHONPATH=. .venv/bin/python scripts/evaluation/evaluate_pipeline.py layout-suite
+PYTHONPATH=. .venv/bin/python scripts/evaluation/run_synthetic_suite.py
+PYTHONPATH=. .venv/bin/python scripts/benchmarks/run_synthetic_scale_benchmark.py
 ```
 
 ---

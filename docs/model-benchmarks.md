@@ -45,9 +45,21 @@ This document presents reproducible runtime benchmarks and evaluation methodolog
 
 ---
 
-## 4. Labelled Real-World Accuracy Comparison (`NOT EVALUATED`)
+## 4. Controlled Synthetic Accuracy & Concurrency Scaling (`category: synthetic`)
 
-No human-annotated real dining-room ground-truth split exists yet in the repository; all accuracy and tracking columns below remain explicitly unevaluated:
+While human-annotated **real-world** footage remains `NOT EVALUATED`, identical frames from the crowded synthetic scene `S18_crowded_restaurant` (`36` frames, `1280x720`, `324` GT patrons) and `1`/`2`/`4` concurrent worker threads (`SCALE_20261205T085422Z_fd68ca`) quantify accuracy vs. CPU throughput trade-offs under `category = "synthetic"` (see [Synthetic Validation Report](synthetic-validation-report.md)):
+
+| Model | `S18` Person F1 (`P / R`) | `S18` AP@0.50 | `S18` AP@0.50:0.95 | 1-Stream FPS (`1280x720`) | 2-Stream Per-Cam FPS | 4-Stream Per-Cam FPS |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `yolov8n.pt` | `0.8473` (`0.9053 / 0.7963`) | `0.7717` | `0.4251` | `34.04` | `17.01` | `8.56` |
+| `yolov8s.pt` | **`0.9682`** (`1.0000 / 0.9383`) | `0.9383` | `0.4542` | `16.82` | `7.91` | `4.20` |
+| `yolov8m.pt` | `0.9499` (`0.9096 / 0.9938`) | **`0.9928`** | **`0.7428`** | — | — | — |
+
+---
+
+## 5. Labelled Real-World Accuracy Comparison (`NOT EVALUATED`)
+
+No human-annotated real dining-room ground-truth split exists yet in the repository; all real-world accuracy and tracking columns below remain explicitly unevaluated:
 
 | Model | Task | Eval Dataset (`labelled_real`) | Precision | Recall | F1 | AP@0.50 | AP@0.50:0.95 | Mean TP IoU | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -58,7 +70,7 @@ No human-annotated real dining-room ground-truth split exists yet in the reposit
 
 ---
 
-## 5. Reproduction Command
+## 6. Reproduction Commands
 
 Artifacts (JSON, CSV, Markdown, and Matplotlib PNG charts for measured runs) save cleanly under a non-overwriting timestamped folder in gitignored `benchmarks/outputs/`:
 

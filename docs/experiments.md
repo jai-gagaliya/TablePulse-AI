@@ -13,6 +13,9 @@ See [Evaluation Methodology](evaluation-methodology.md) and [Dataset Specificati
 | `BMK_20261205T083047Z_f368ad` | 4-Model Speed, P95 Latency & RAM Benchmark | `Restoracio_en_Limo_CC_BY_SA_4.0.webm` (`unlabelled_real`, 1920x1080, 30 frames x 2 reps) | macOS arm64, 8-core CPU, 8 GB RAM (`device="cpu"`) | Completed (`0` errors; see [model-benchmarks.md](model-benchmarks.md)) |
 | `LAY10_20261205T083015Z_36b69a` | 10-Scenario Autonomous Table Join/Separation Suite | Programmatic deterministic table/person sequences (`synthetic`) | Same arm64 CPU host | **`10/10` Passed** (`6` merges, `0` false merges, `2` separations, `0` false separations) |
 | `CVID_20261205T083030Z_20b03b` | Full CV Pipeline Join/Separation on Controlled Clip | `phase4_2_join_separate.mp4` (`synthetic`, 1280x720, 170 frames / 85 sampled at 5 FPS) | Same arm64 CPU host (`yolov8s.pt` + `yolov8s-seg.pt`) | **Passed** (`T1, T2` $\rightarrow$ `T1+T2` at `6.6 s` $\rightarrow$ `T1, T2` at `12.6 s`) |
+| `SYNTH20_20261205T085208Z_efd65c` | 20-Scenario End-to-End Synthetic CV Suite | `S01`–`S20` (`synthetic`, `780` frames total) | Same arm64 CPU host (`yolov8s.pt` + `yolov8s-seg.pt`) | Person F1 `0.9248`, Occ F1 `0.8609`, Table Seg Recall `0.4663`, IDF1 `0.5924` (see [synthetic-validation-report.md](synthetic-validation-report.md)) |
+| `SCALE_20261205T085422Z_fd68ca` | Resolution/Complexity & `1`/`2`/`4`-Stream Concurrency | Synthetic `S01`/`S03`/`S18`/`S19` (`synthetic`) | Same arm64 CPU host (`yolov8n.pt`, `yolov8s.pt`) | `4` streams hit `8.56 FPS/cam` (`yolov8n`) and `4.20 FPS/cam` (`yolov8s`) |
+| `DET_20261205T085536Z/40Z/47Z` | Crowded Multi-Model Accuracy Comparison | `S18_crowded_restaurant` (`synthetic`, `324` GT patrons) | Same arm64 CPU host | F1: `0.8473` (`n`), `0.9682` (`s`), `0.9499` (`m`) |
 
 ---
 
@@ -77,4 +80,8 @@ PYTHONPATH=. .venv/bin/python scripts/evaluation/evaluate_pipeline.py occupancy 
   --annotations <annotations.json> --video <video.mp4>
 PYTHONPATH=. .venv/bin/python scripts/evaluation/evaluate_pipeline.py tracking \
   --annotations <annotations.json> --video <video.mp4>
+
+# 4. Run 20-scenario synthetic validation suite and concurrency/scale benchmark
+PYTHONPATH=. .venv/bin/python scripts/evaluation/run_synthetic_suite.py
+PYTHONPATH=. .venv/bin/python scripts/benchmarks/run_synthetic_scale_benchmark.py
 ```

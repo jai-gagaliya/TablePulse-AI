@@ -42,6 +42,7 @@ scratch/
 # Datasets & large benchmark media (keep docs/READMEs tracked)
 datasets/raw/
 datasets/processed/
+datasets/synthetic/generated/
 *.mp4
 *.avi
 *.mov

@@ -61,6 +61,18 @@
                 "people_count": { "type": "integer", "minimum": 0 }
               }
             }
+          },
+          "associations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["person_track_id", "physical_id"],
+              "properties": {
+                "person_track_id": { "type": "string" },
+                "physical_id": { "type": "string" },
+                "logical_group_id": { "type": ["string", "null"] }
+              }
+            }
           }
         }
       }
@@ -76,6 +88,19 @@
           "frame_idx": { "type": ["integer", "null"] },
           "physical_ids": { "type": "array", "items": { "type": "string" } },
           "logical_id": { "type": "string" }
+        }
+      }
+    },
+    "expected_occupancy_transitions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["table_id", "event_type", "timestamp_s"],
+        "properties": {
+          "table_id": { "type": "string" },
+          "event_type": { "type": "string", "enum": ["TO_OCCUPIED", "TO_VACANT"] },
+          "timestamp_s": { "type": "number", "minimum": 0 },
+          "frame_idx": { "type": ["integer", "null"] }
         }
       }
     }

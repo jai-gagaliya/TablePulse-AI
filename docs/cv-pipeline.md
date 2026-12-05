@@ -6,6 +6,7 @@ Related documentation:
 - [System Architecture](architecture.md)
 - [Autonomous Table-Layout Intelligence](table-layout-intelligence.md)
 - [Model Benchmarks & Evaluation Status](model-benchmarks.md)
+- [Synthetic Dataset & E2E Validation Report](synthetic-validation-report.md)
 - [Experiments](experiments.md)
 - [Dataset Specification](dataset.md)
 - [Evaluation Methodology](evaluation-methodology.md)
@@ -258,8 +259,8 @@ TablePulse AI configures four pretrained Ultralytics weights inside `data/models
 - **Multi-Camera Calibration Dependency:** Overlapping cameras require manual `CameraFloorTransform` (`shared_coverage_group`, offsets, scales) configuration before cross-camera deduplication activates.
 
 ### 2. Validation Gaps
-- **Limited Real-World CCTV Validation:** Continuous multi-hour multi-camera live NVR testing inside operating commercial restaurants has not been executed or benchmarked.
-- **Synthetic Ground-Truth Reliance:** Phase 4 S1–S14 scenarios and `phase4_2_join_separate.mp4` validate deterministic logic rather than natural lighting variation, glare, reflections, or real patron motion noise.
+- **Synthetic Validation Empirical Findings:** Extending stress tests to the 20-scenario `SyntheticRestaurantGenerator` suite ([Synthetic Validation Report](synthetic-validation-report.md)) confirmed strong overall person detection (`0.9248` F1) and temporal occupancy precision (`0.9859` precision, `0.8609` F1), while quantifying zero-shot COCO tabletop occlusion failures (`0.4663` mean table recall when seated patrons cover upper tabletops in `S07`/`S08`/`S13`/`S14`) and heavy obstacle drops (`S09`).
+- **Pending Real-World Multi-Venue Validation:** Continuous multi-hour multi-camera NVR footage and human-annotated `labelled_real` dining-room benchmarks remain pending collection.
 
 ### 3. Future Research Opportunities
 - Curate a venue-disjoint annotated dining-room dataset (`docs/dataset.md`, `docs/experiments.md`).

@@ -42,11 +42,26 @@ class OccupancyGT:
 
 
 @dataclass(frozen=True)
+class PersonTableAssociationGT:
+    person_track_id: str
+    physical_id: str
+    logical_group_id: Optional[str] = None
+
+
+@dataclass(frozen=True)
 class LayoutTransitionGT:
     event_type: str  # "TABLE_JOINED" | "TABLE_SEPARATED" | "TABLE_MOVED"
     timestamp_s: float
     physical_ids: Tuple[str, ...]
     logical_id: str
+    frame_idx: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class OccupancyTransitionGT:
+    table_id: str
+    event_type: str  # "TO_OCCUPIED" | "TO_VACANT"
+    timestamp_s: float
     frame_idx: Optional[int] = None
 
 
@@ -59,6 +74,7 @@ class FrameAnnotation:
     people: List[PersonAnnotation] = field(default_factory=list)
     tables: List[TableAnnotation] = field(default_factory=list)
     occupancy: List[OccupancyGT] = field(default_factory=list)
+    associations: List[PersonTableAssociationGT] = field(default_factory=list)
 
 
 @dataclass
@@ -72,6 +88,7 @@ class AnnotatedDataset:
     split: str = "eval"
     frames: List[FrameAnnotation] = field(default_factory=list)
     transitions: List[LayoutTransitionGT] = field(default_factory=list)
+    expected_occupancy_transitions: List[OccupancyTransitionGT] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -194,11 +211,31 @@ def load_and_validate_dataset(path: Path, expected_dims: Optional[Tuple[int, int
         for o in item.get("occupancy", []):
             if not isinstance(o, dict) or not o.get("table_id") or "occupied" not in o:
                 raise AnnotationValidationError(f"Frame {fidx}: occupancy entry requires 'table_id' and 'occupied'.")
-            occ_list.append(
-                OccupancyGT(
-                    table_id=str(o["table_id"]),
-                    occupied=bool(o["occupied"]),
-                    people_count=int(o.get("people_count", 0)),
+            occ_bool = bool(o["occupied"])
+            occ_cnt = int(o.get("people_count", 0))
+            if not occ_bool and occ_cnt > 0:
+                raise AnnotationValidationError(
+                    f"Frame {fidx} occupancy '{o['table_id']}': occupied=False is inconsistent with people_count={occ_cnt}."
+                )
+            occ_list.append(OccupancyGT(table_id=str(o["table_id"]), occupied=occ_bool, people_count=occ_cnt))
+
+        assoc_list: List[PersonTableAssociationGT] = []
+        valid_p_ids = {p.track_id for p in people if p.track_id}
+        valid_t_ids = {t.physical_id for t in tables}
+        for a in item.get("associations", []):
+            if not isinstance(a, dict) or not a.get("person_track_id") or not a.get("physical_id"):
+                raise AnnotationValidationError(f"Frame {fidx}: association requires 'person_track_id' and 'physical_id'.")
+            pid_p = str(a["person_track_id"])
+            pid_t = str(a["physical_id"])
+            if valid_p_ids and pid_p not in valid_p_ids:
+                raise AnnotationValidationError(f"Frame {fidx}: association references unknown person_track_id '{pid_p}'.")
+            if valid_t_ids and pid_t not in valid_t_ids:
+                raise AnnotationValidationError(f"Frame {fidx}: association references unknown physical_id '{pid_t}'.")
+            assoc_list.append(
+                PersonTableAssociationGT(
+                    person_track_id=pid_p,
+                    physical_id=pid_t,
+                    logical_group_id=a.get("logical_group_id"),
                 )
             )
 
@@ -211,11 +248,19 @@ def load_and_validate_dataset(path: Path, expected_dims: Optional[Tuple[int, int
                 people=people,
                 tables=tables,
                 occupancy=occ_list,
+                associations=assoc_list,
             )
         )
 
+    # Ensure frames were not out-of-order with timestamps decreasing
     frames.sort(key=lambda f: f.frame_idx)
+    for idx_f in range(1, len(frames)):
+        if frames[idx_f].timestamp_s < frames[idx_f - 1].timestamp_s:
+            raise AnnotationValidationError(
+                f"Timestamps must be ordered: frame {frames[idx_f].frame_idx} ({frames[idx_f].timestamp_s}s) < frame {frames[idx_f - 1].frame_idx} ({frames[idx_f - 1].timestamp_s}s)."
+            )
 
+    all_physical_ids = {t.physical_id for f in frames for t in f.tables}
     transitions: List[LayoutTransitionGT] = []
     for tr in raw.get("transitions", []):
         if not isinstance(tr, dict):
@@ -223,13 +268,34 @@ def load_and_validate_dataset(path: Path, expected_dims: Optional[Tuple[int, int
         for rf in ("event_type", "timestamp_s", "physical_ids", "logical_id"):
             if rf not in tr:
                 raise AnnotationValidationError(f"Transition missing '{rf}'.")
+        pids = tuple(str(pid) for pid in tr["physical_ids"])
+        if all_physical_ids:
+            unknown = [p for p in pids if p not in all_physical_ids]
+            if unknown:
+                raise AnnotationValidationError(f"Transition references unknown physical_ids {unknown}.")
         transitions.append(
             LayoutTransitionGT(
                 event_type=str(tr["event_type"]),
                 timestamp_s=float(tr["timestamp_s"]),
-                physical_ids=tuple(str(pid) for pid in tr["physical_ids"]),
+                physical_ids=pids,
                 logical_id=str(tr["logical_id"]),
                 frame_idx=int(tr["frame_idx"]) if tr.get("frame_idx") is not None else None,
+            )
+        )
+
+    occ_transitions: List[OccupancyTransitionGT] = []
+    for ot in raw.get("expected_occupancy_transitions", []):
+        if not isinstance(ot, dict):
+            raise AnnotationValidationError("expected_occupancy_transitions entry must be an object.")
+        for rf in ("table_id", "event_type", "timestamp_s"):
+            if rf not in ot:
+                raise AnnotationValidationError(f"Occupancy transition missing '{rf}'.")
+        occ_transitions.append(
+            OccupancyTransitionGT(
+                table_id=str(ot["table_id"]),
+                event_type=str(ot["event_type"]),
+                timestamp_s=float(ot["timestamp_s"]),
+                frame_idx=int(ot["frame_idx"]) if ot.get("frame_idx") is not None else None,
             )
         )
 
@@ -243,4 +309,5 @@ def load_and_validate_dataset(path: Path, expected_dims: Optional[Tuple[int, int
         split=str(raw.get("split", "eval")),
         frames=frames,
         transitions=transitions,
+        expected_occupancy_transitions=occ_transitions,
     )
