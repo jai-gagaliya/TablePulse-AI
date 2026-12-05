@@ -61,12 +61,23 @@ async def create_table(
     request: Request,
     current_user: UserPublic = Depends(require_role(UserRole.ADMIN)),
 ) -> TablePublic:
+    store = request.app.state.store
+    normalized_num = payload.table_number.strip()
+    if any(t["table_number"].strip().lower() == normalized_num.lower() for t in store.list_tables(current_user.restaurant_id)):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Table '{normalized_num}' already exists in this restaurant",
+        )
+    if payload.camera_id:
+        cam = store.get_camera(current_user.restaurant_id, payload.camera_id)
+        if not cam:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Assigned camera not found")
     now_iso = datetime.now(timezone.utc).isoformat()
-    row = request.app.state.store.create_table(
+    row = store.create_table(
         {
             "id": f"tbl_{uuid.uuid4().hex[:8]}",
             "restaurant_id": current_user.restaurant_id,
-            "table_number": payload.table_number,
+            "table_number": normalized_num,
             "capacity": payload.capacity,
             "zone": payload.zone,
             "floor_x": payload.floor_x,
@@ -100,11 +111,29 @@ async def update_table(
     request: Request,
     current_user: UserPublic = Depends(require_role(UserRole.ADMIN)),
 ) -> TablePublic:
-    prev = request.app.state.store.get_table(current_user.restaurant_id, table_id)
+    store = request.app.state.store
+    prev = store.get_table(current_user.restaurant_id, table_id)
+    if not prev:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Table not found")
     updates = payload.model_dump(exclude_none=True)
+    if "table_number" in updates and updates["table_number"] is not None:
+        normalized_num = updates["table_number"].strip()
+        if any(
+            t["id"] != table_id and t["table_number"].strip().lower() == normalized_num.lower()
+            for t in store.list_tables(current_user.restaurant_id)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Table '{normalized_num}' already exists in this restaurant",
+            )
+        updates["table_number"] = normalized_num
+    if "camera_id" in updates and updates["camera_id"]:
+        cam = store.get_camera(current_user.restaurant_id, updates["camera_id"])
+        if not cam:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Assigned camera not found")
     if "occupancy_region" in updates and payload.occupancy_region is not None:
         updates["occupancy_region"] = [p.model_dump() for p in payload.occupancy_region]
-    row = request.app.state.store.update_table(current_user.restaurant_id, table_id, updates)
+    row = store.update_table(current_user.restaurant_id, table_id, updates)
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Table not found")
     pub = to_table_public(row)

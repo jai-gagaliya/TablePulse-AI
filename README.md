@@ -96,6 +96,7 @@ For deeper documentation, see:
 - [docs/synthetic-validation-report.md](docs/synthetic-validation-report.md) — 20-scenario deterministic synthetic CV evaluation (`SYNTH20`), concurrency scaling (`SCALE`), candid failure analysis, and full-stack Playwright UI verification.
 - [docs/phase5-error-analysis.md](docs/phase5-error-analysis.md) — Stage A root-cause error decomposition across table segmentation, person detection, temporal occupancy, and physical tracking.
 - [docs/phase5-improvement-report.md](docs/phase5-improvement-report.md) — Phase 5 CV engineering improvements, controlled 8-config ablation matrix, per-scenario regressions, and multi-camera performance trade-offs.
+- [docs/full-system-validation-report.md](docs/full-system-validation-report.md) — Phase 5 Extension full-system audit covering operations, integer-paise POS billing, customer consent & BI isolation, SQLite integrity, RBAC/security boundaries, bug fixes, and 4-viewport Playwright validation.
 - [docs/experiments.md](docs/experiments.md) — Executed synthetic suites and planned empirical experiments.
 - [docs/evaluation-methodology.md](docs/evaluation-methodology.md) — Formal metrics (Precision/Recall/F1/IoU/AP, transition latency, IDF1, ID switches) and experimental validity safeguards.
 - [docs/dataset.md](docs/dataset.md) — Dataset licensing, splits, annotations, and reproducibility notes.
@@ -151,7 +152,7 @@ Run the complete automated backend + computer vision suite (all tests covering C
 PYTHONPATH=. env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
   .venv/bin/pytest backend/tests/ cv_engine/tests/ -v
 ```
-Currently observed suite result: **62 passed** (`backend/tests/` and `cv_engine/tests/`, including synthetic dataset generation, schema validation, Phase 5 CV regression tests, and Playwright full-stack responsive UI verification).
+Currently observed suite result: **67 passed** (`backend/tests/` and `cv_engine/tests/`, including synthetic dataset generation, schema validation, Phase 5 CV regression tests, Phase 5 Extension full-system & DB integrity tests, and 4-viewport Playwright full-stack UI verification).
 
 Build and verify the frontend production bundle:
 ```bash

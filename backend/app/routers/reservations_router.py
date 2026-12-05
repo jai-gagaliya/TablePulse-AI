@@ -103,11 +103,25 @@ async def update_reservation_status(
     if not res:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reservation not found")
 
+    if res.get("status") != ReservationStatus.UPCOMING.value:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Reservation is already {res.get('status')}",
+        )
+
     target_table_id = payload.table_id or res.get("table_id")
-    if payload.table_id is not None:
-        tgt_tbl = store.get_table(current_user.restaurant_id, payload.table_id)
+    if target_table_id:
+        tgt_tbl = store.get_table(current_user.restaurant_id, target_table_id)
         if not tgt_tbl:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Assigned table not found")
+        if payload.status == ReservationStatus.SEATED and tgt_tbl["status"] not in {
+            TableStatus.AVAILABLE.value,
+            TableStatus.RESERVED.value,
+        }:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Table {tgt_tbl['table_number']} is currently {tgt_tbl['status']} and cannot be seated",
+            )
     updates = {"status": payload.status.value}
     if payload.table_id is not None:
         updates["table_id"] = payload.table_id

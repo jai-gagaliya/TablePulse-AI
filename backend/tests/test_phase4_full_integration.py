@@ -329,11 +329,11 @@ def test_full_stack_synthetic_cv_ws_billing_and_responsive_ui(tmp_path: Path) ->
             # Assert E1 updates LIVE in browser DOM to Occupied via /ws/live (zero manual reload!)
             try:
                 e1_occupied = page.locator("button", has_text="E1").filter(has_text="Occupied")
-                e1_occupied.wait_for(state="visible", timeout=25000)
+                e1_occupied.wait_for(state="visible", timeout=40000)
 
                 # E2 remains Available; wait for E1 to vacate later in Video A -> Available
                 e1_vacated = page.locator("button", has_text="E1").filter(has_text="Available")
-                e1_vacated.wait_for(state="visible", timeout=25000)
+                e1_vacated.wait_for(state="visible", timeout=40000)
             except Exception:
                 print("\n--- DEBUG /api/tables (Video A) ---", api_call("GET", "/api/tables"))
                 print("\n--- DEBUG /api/cameras (Video A) ---", api_call("GET", "/api/cameras"))

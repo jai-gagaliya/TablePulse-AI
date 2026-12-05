@@ -158,14 +158,20 @@ def recalculate_customer_aggregates(
                 "updated_at": utc_now_iso(),
             },
         )
-    dates = sorted(b["closed_at"] for b in bills if b.get("closed_at"))
-    # Exclude fully refunded bills from positive visit revenue, keep valid net after refunds
-    net_spent = sum(max(0, int(b.get("net_paise", 0)) - int(b.get("refund_paise", 0))) for b in bills)
+    active_bills = [
+        b
+        for b in bills
+        if b.get("payment_status") != PaymentStatus.REFUNDED.value
+        and (int(b.get("net_paise", 0)) == 0 or int(b.get("refund_paise", 0)) < int(b.get("net_paise", 0)))
+    ]
+    dates = sorted(b["closed_at"] for b in active_bills if b.get("closed_at"))
+    # Exclude fully refunded bills from positive visit revenue and visit counts
+    net_spent = sum(max(0, int(b.get("net_paise", 0)) - int(b.get("refund_paise", 0))) for b in active_bills)
     return store.update_customer(
         restaurant_id,
         customer_id,
         {
-            "total_visits": len(bills),
+            "total_visits": len(active_bills),
             "total_spent_paise": net_spent,
             "first_visit_at": dates[0] if dates else None,
             "last_visit_at": dates[-1] if dates else None,

@@ -151,11 +151,16 @@ def ingest_bill(
     )
     net_paise = taxable_paise + tax_paise
 
-    # Resolve table number if table_id passed
+    # Validate and resolve table_number if table_id passed
     table_number = payload.table_number
-    if payload.table_id and not table_number:
+    if payload.table_id:
         tbl = store.get_table(restaurant_id, payload.table_id)
-        if tbl:
+        if not tbl:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Assigned table not found",
+            )
+        if not table_number:
             table_number = tbl.get("table_number")
 
     # Resolve optional customer identity strictly gated on explicit phone + consent

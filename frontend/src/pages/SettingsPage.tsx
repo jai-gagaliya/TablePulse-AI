@@ -13,6 +13,7 @@ export function SettingsPage() {
   const [autoClean, setAutoClean] = useState(settings?.auto_needs_cleaning ?? true);
   const [yoloModel, setYoloModel] = useState(settings?.yolo_model || 'yolov8s.pt');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Add table state
   const [tblNum, setTblNum] = useState('');
@@ -33,45 +34,65 @@ export function SettingsPage() {
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    await api.updateSettings({
-      name: name.trim(),
-      occupy_confirm_seconds: occupySec,
-      vacate_confirm_seconds: vacateSec,
-      grace_period_seconds: graceSec,
-      auto_needs_cleaning: autoClean,
-      yolo_model: yoloModel,
-    });
-    await refreshSettings();
-    setStatusMsg('Settings saved. Timing updates apply immediately; YOLO model changes apply on next camera CV start/restart.');
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      await api.updateSettings({
+        name: name.trim(),
+        occupy_confirm_seconds: occupySec,
+        vacate_confirm_seconds: vacateSec,
+        grace_period_seconds: graceSec,
+        auto_needs_cleaning: autoClean,
+        yolo_model: yoloModel,
+      });
+      await refreshSettings();
+      setStatusMsg('Settings saved. Timing updates apply immediately; YOLO model changes apply on next camera CV start/restart.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save settings');
+    }
   };
 
   const handleAddTable = async (e: React.FormEvent) => {
     e.preventDefault();
-    const count = tables.length;
-    await api.createTable({
-      table_number: tblNum.trim(),
-      capacity: tblCap,
-      zone: tblZone,
-      floor_x: 8 + (count % 4) * 21,
-      floor_y: 12 + Math.floor(count / 4) * 24,
-      camera_id: tblCamId || null,
-    });
-    setTblNum('');
-    await refreshAll();
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const count = tables.length;
+      await api.createTable({
+        table_number: tblNum.trim(),
+        capacity: tblCap,
+        zone: tblZone,
+        floor_x: 8 + (count % 4) * 21,
+        floor_y: 12 + Math.floor(count / 4) * 24,
+        camera_id: tblCamId || null,
+      });
+      setTblNum('');
+      await refreshAll();
+      setStatusMsg('Table added to floor plan.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to add table');
+    }
   };
 
   const handleAddStaff = async (e: React.FormEvent) => {
     e.preventDefault();
-    await api.createUser({
-      name: staffName.trim(),
-      email: staffEmail.trim(),
-      password: staffPass,
-      role: staffRole,
-    });
-    setStaffName('');
-    setStaffEmail('');
-    setStaffPass('');
-    setStaff(await api.listUsers());
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      await api.createUser({
+        name: staffName.trim(),
+        email: staffEmail.trim(),
+        password: staffPass,
+        role: staffRole,
+      });
+      setStaffName('');
+      setStaffEmail('');
+      setStaffPass('');
+      setStaff(await api.listUsers());
+      setStatusMsg('Staff account created.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to create staff account');
+    }
   };
 
   return (
@@ -82,6 +103,12 @@ export function SettingsPage() {
           Configure table inventory, temporal CV confirmation delays, and staff access roles.
         </p>
       </div>
+
+      {errorMsg && (
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700">
+          {errorMsg}
+        </div>
+      )}
 
       {statusMsg && (
         <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800">

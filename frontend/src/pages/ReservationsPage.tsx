@@ -4,7 +4,7 @@ import { api } from '../api/client';
 import { useApp } from '../context/AppContext';
 
 export function ReservationsPage() {
-  const { reservations, tables, settings, refreshReservations, refreshAll } = useApp();
+  const { reservations, tables, settings, refreshAll } = useApp();
   const [guestName, setGuestName] = useState('');
   const [partySize, setPartySize] = useState(4);
   const [reservedFor, setReservedFor] = useState(() => {
@@ -15,10 +15,12 @@ export function ReservationsPage() {
   const [preferredZone, setPreferredZone] = useState(settings?.zones?.[0] || 'Main Dining');
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
+    setErrorMsg(null);
     try {
       await api.createReservation({
         guest_name: guestName.trim(),
@@ -31,6 +33,8 @@ export function ReservationsPage() {
       setGuestName('');
       setNotes('');
       await refreshAll();
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to create reservation');
     } finally {
       setBusy(false);
     }
@@ -38,9 +42,13 @@ export function ReservationsPage() {
 
   const handleStatus = async (resId: string, status: 'SEATED' | 'CANCELLED') => {
     setBusy(true);
+    setErrorMsg(null);
     try {
       await api.updateReservation(resId, status);
-      await refreshReservations();
+      await refreshAll();
+    } catch (err: unknown) {
+      await refreshAll().catch(() => {});
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to update reservation status');
     } finally {
       setBusy(false);
     }
@@ -54,6 +62,12 @@ export function ReservationsPage() {
           Assign upcoming reservations to tables (automatically highlights BLUE on the floor plan until seated or detected by CV).
         </p>
       </div>
+
+      {errorMsg && (
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700">
+          {errorMsg}
+        </div>
+      )}
 
       <form onSubmit={handleCreate} className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs">
         <h2 className="text-sm font-semibold text-slate-900">New Reservation</h2>
