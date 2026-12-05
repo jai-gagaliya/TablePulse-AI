@@ -1,3 +1,5 @@
+https://github.com/user-attachments/assets/15e0d14a-3787-401d-9518-d4aaa3873157
+
 # TablePulse AI
 
 **Computer Vision & Intelligent Restaurant Operations Research Platform**
